@@ -105,6 +105,86 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
     },
     requiresPermission: true,
   },
+  // ── Git tools (read-only, no permission needed) ───────────────────────────
+  {
+    name: 'git_status',
+    description: 'Get the current git status showing modified, staged, and untracked files.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'git_diff',
+    description: 'Get the git diff showing changes. Can show all changes or changes for a specific file.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Optional: specific file path to diff' },
+        staged: { type: 'string', description: 'Set to "true" to show only staged changes', enum: ['true', 'false'] },
+      },
+    },
+  },
+  {
+    name: 'git_log',
+    description: 'Get recent git commit history.',
+    parameters: {
+      type: 'object',
+      properties: {
+        count: { type: 'string', description: 'Number of commits to show (default: 20)' },
+        path: { type: 'string', description: 'Optional: show history for a specific file' },
+      },
+    },
+  },
+  // ── Search tool ───────────────────────────────────────────────────────────
+  {
+    name: 'search_files',
+    description: 'Search for a text pattern across all files in the workspace using git grep. Returns matching lines with file paths and line numbers.',
+    parameters: {
+      type: 'object',
+      properties: {
+        pattern: { type: 'string', description: 'The search pattern (supports regex)' },
+        file_glob: { type: 'string', description: 'Optional glob to filter files. Example: "*.ts" or "src/**/*.tsx"' },
+      },
+      required: ['pattern'],
+    },
+  },
+  // ── Batch read ────────────────────────────────────────────────────────────
+  {
+    name: 'batch_read',
+    description: 'Read multiple files at once. More efficient than calling read_file multiple times.',
+    parameters: {
+      type: 'object',
+      properties: {
+        paths: { type: 'string', description: 'Comma-separated list of relative file paths. Example: "src/index.ts,src/utils.ts,package.json"' },
+      },
+      required: ['paths'],
+    },
+  },
+  // ── Patch tool ────────────────────────────────────────────────────────────
+  {
+    name: 'create_patch',
+    description: 'Generate a unified diff patch showing what changes would be made to a file. Does NOT apply the changes — just previews them.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative file path' },
+        old_text: { type: 'string', description: 'The existing text to be replaced' },
+        new_text: { type: 'string', description: 'The new text to replace it with' },
+      },
+      required: ['path', 'old_text', 'new_text'],
+    },
+  },
+  // ── Revert tool ───────────────────────────────────────────────────────────
+  {
+    name: 'revert_file',
+    description: 'Revert a file to its previous version (before the last write/edit). Lists available versions if no timestamp is given.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative file path to revert' },
+        timestamp: { type: 'string', description: 'Optional: specific version timestamp to revert to. Omit to list available versions.' },
+      },
+      required: ['path'],
+    },
+  },
 ]
 
 export function needsPermission(toolName: string): boolean {
@@ -135,6 +215,8 @@ export async function executeTool(
         if (!relPath) return { id, content: 'Error: write_file requires a "path" argument', isError: true }
         const content = String(args['content'] ?? '')
         if (!content) return { id, content: 'Error: write_file requires a non-empty "content" argument. You must provide the COMPLETE file content.', isError: true }
+        // Save version before overwriting
+        await bridge.versioning.save(workspacePath, relPath).catch(() => {})
         await bridge.files.write(workspacePath, relPath, content)
         return { id, content: `File written: ${relPath} (${content.length} chars, ${content.split('\n').length} lines)`, isError: false }
       }
@@ -157,6 +239,8 @@ export async function executeTool(
         }
 
         const updatedContent = currentContent.replace(oldText, newText)
+        // Save version before editing
+        await bridge.versioning.save(workspacePath, relPath).catch(() => {})
         await bridge.files.write(workspacePath, relPath, updatedContent)
         return { id, content: `File edited: ${relPath} (replaced ${oldText.length} chars with ${newText.length} chars)`, isError: false }
       }
@@ -184,6 +268,113 @@ export async function executeTool(
         if (result.stderr) parts.push(`STDERR:\n${result.stderr}`)
         parts.push(`Exit code: ${result.exitCode} (${result.durationMs}ms)`)
         return { id, content: parts.join('\n\n'), isError: result.exitCode !== 0 }
+      }
+
+      // ── Git tools ──────────────────────────────────────────────────────────
+
+      case 'git_status': {
+        const result = await bridge.git.status(workspacePath)
+        return { id, content: result, isError: false }
+      }
+
+      case 'git_diff': {
+        const filePath = args['path'] as string | undefined
+        const staged = args['staged'] === 'true'
+        const result = await bridge.git.diff(workspacePath, filePath, staged)
+        const preview = result.length > 12000
+          ? result.slice(0, 12000) + `\n\n... (truncated, ${result.length} chars total)`
+          : result
+        return { id, content: preview, isError: false }
+      }
+
+      case 'git_log': {
+        const count = args['count'] ? parseInt(args['count'] as string, 10) : 20
+        const filePath = args['path'] as string | undefined
+        const result = await bridge.git.log(workspacePath, count, filePath)
+        return { id, content: result, isError: false }
+      }
+
+      // ── Search ──────────────────────────────────────────────────────────────
+
+      case 'search_files': {
+        const pattern = args['pattern'] as string
+        if (!pattern) return { id, content: 'Error: search_files requires a "pattern" argument', isError: true }
+        const fileGlob = args['file_glob'] as string | undefined
+        const result = await bridge.git.grep(workspacePath, pattern, fileGlob)
+        const preview = result.length > 12000
+          ? result.slice(0, 12000) + `\n\n... (truncated, ${result.length} chars total)`
+          : result
+        return { id, content: preview, isError: false }
+      }
+
+      // ── Batch read ──────────────────────────────────────────────────────────
+
+      case 'batch_read': {
+        const pathsStr = args['paths'] as string
+        if (!pathsStr) return { id, content: 'Error: batch_read requires a "paths" argument', isError: true }
+        const paths = pathsStr.split(',').map((p) => p.trim()).filter(Boolean)
+        const results: string[] = []
+        for (const relPath of paths) {
+          try {
+            const file = await bridge.files.read(workspacePath, relPath)
+            const preview = file.content.length > 6000
+              ? file.content.slice(0, 6000) + `\n... (truncated)`
+              : file.content
+            results.push(`=== ${relPath} ===\n${preview}`)
+          } catch {
+            results.push(`=== ${relPath} ===\n(Error: could not read file)`)
+          }
+        }
+        return { id, content: results.join('\n\n'), isError: false }
+      }
+
+      // ── Create patch (preview only) ────────────────────────────────────────
+
+      case 'create_patch': {
+        const relPath = args['path'] as string
+        const oldText = args['old_text'] as string
+        const newText = args['new_text'] as string
+        if (!relPath || !oldText) return { id, content: 'Error: create_patch requires "path" and "old_text"', isError: true }
+
+        const file = await bridge.files.read(workspacePath, relPath)
+        if (!file.content.includes(oldText)) {
+          return { id, content: `Error: old_text not found in ${relPath}`, isError: true }
+        }
+
+        // Generate simple unified diff preview
+        const oldLines = oldText.split('\n')
+        const newLines = (newText ?? '').split('\n')
+        const diffLines = [
+          `--- a/${relPath}`,
+          `+++ b/${relPath}`,
+          `@@ preview @@`,
+          ...oldLines.map((l) => `- ${l}`),
+          ...newLines.map((l) => `+ ${l}`),
+        ]
+        return { id, content: `Patch preview (not applied):\n\n${diffLines.join('\n')}`, isError: false }
+      }
+
+      // ── Revert file ────────────────────────────────────────────────────────
+
+      case 'revert_file': {
+        const relPath = args['path'] as string
+        if (!relPath) return { id, content: 'Error: revert_file requires a "path" argument', isError: true }
+
+        const timestamp = args['timestamp'] ? parseInt(args['timestamp'] as string, 10) : undefined
+        if (!timestamp) {
+          // List available versions
+          const versions = await bridge.versioning.list(workspacePath, relPath)
+          if (versions.length === 0) return { id, content: `No saved versions found for ${relPath}`, isError: false }
+          const list = versions.slice(0, 10).map((v) => {
+            const date = new Date(v.timestamp).toISOString()
+            return `  ${v.timestamp} — ${date} (${v.sizeBytes} bytes)`
+          }).join('\n')
+          return { id, content: `Available versions for ${relPath}:\n${list}\n\nUse revert_file with a timestamp to restore.`, isError: false }
+        }
+
+        const success = await bridge.versioning.revert(workspacePath, relPath, timestamp)
+        if (!success) return { id, content: `Error: version ${timestamp} not found for ${relPath}`, isError: true }
+        return { id, content: `Reverted ${relPath} to version from ${new Date(timestamp).toISOString()}`, isError: false }
       }
 
       default:

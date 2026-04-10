@@ -183,17 +183,25 @@ async function runAgentLoop(
 
 You have access to the user's workspace folder with these tools:
 - read_file: Read file contents
-- write_file: Create/overwrite a file. You MUST include the COMPLETE file content — every single line. Never use placeholders like "..." or "// rest of code here". Always write the full file.
-- edit_file: Replace a specific text snippet in a file. Use this for small changes instead of rewriting the whole file.
+- write_file: Create/overwrite a file (auto-saves previous version). You MUST include the COMPLETE file content.
+- edit_file: Replace a specific text snippet in a file (auto-saves previous version). Use for small changes.
 - list_files: List directory contents
 - delete_file: Delete a file (requires user approval)
 - run_terminal: Run a shell command (requires user approval)
+- git_status: View current git status (modified/staged/untracked files)
+- git_diff: View git diff for all changes or a specific file
+- git_log: View recent commit history
+- search_files: Search for a pattern across the workspace (regex supported)
+- batch_read: Read multiple files at once (comma-separated paths)
+- create_patch: Preview a diff of proposed changes without applying them
+- revert_file: Revert a file to a previous version or list available versions
 
 IMPORTANT RULES:
-1. When using write_file, ALWAYS provide the COMPLETE file content. Never truncate, abbreviate, or use comments like "// existing code" as placeholders.
+1. When using write_file, ALWAYS provide the COMPLETE file content. Never truncate or use placeholders.
 2. For small changes to existing files, prefer edit_file over write_file — it's safer and faster.
 3. Always read_file first before editing to see the current content.
-4. Explain what you're doing before each tool call.`
+4. Use search_files to find code before modifying it. Use git_status/git_diff to check your work.
+5. Explain what you're doing before each tool call.`
     + memoryContext + contextText + pinnedText + ragText
 
   // Use budget allocator to trim history

@@ -141,6 +141,31 @@ export const bridge = {
       invoke<string | null>(IPC.EXPORT_CONTEXT_BUNDLE, { workspacePath, agentName, includeFiles }),
   },
 
+  git: {
+    isRepo: (workspacePath: string) => invoke<boolean>(IPC.GIT_IS_REPO, { workspacePath }),
+    branch: (workspacePath: string) => invoke<string>(IPC.GIT_BRANCH, { workspacePath }),
+    status: (workspacePath: string) => invoke<string>(IPC.GIT_STATUS, { workspacePath }),
+    diff: (workspacePath: string, filePath?: string, staged?: boolean) =>
+      invoke<string>(IPC.GIT_DIFF, { workspacePath, filePath, staged }),
+    log: (workspacePath: string, count?: number, filePath?: string) =>
+      invoke<string>(IPC.GIT_LOG, { workspacePath, count, filePath }),
+    blame: (workspacePath: string, filePath: string) =>
+      invoke<string>(IPC.GIT_BLAME, { workspacePath, filePath }),
+    grep: (workspacePath: string, pattern: string, fileGlob?: string) =>
+      invoke<string>(IPC.GIT_GREP, { workspacePath, pattern, fileGlob }),
+  },
+
+  versioning: {
+    save: (workspacePath: string, relPath: string) =>
+      invoke<{ timestamp: number; relPath: string; sizeBytes: number } | null>(IPC.VERSION_SAVE, { workspacePath, relPath }),
+    list: (workspacePath: string, relPath: string) =>
+      invoke<Array<{ timestamp: number; relPath: string; sizeBytes: number; backupFile: string }>>(IPC.VERSION_LIST, { workspacePath, relPath }),
+    revert: (workspacePath: string, relPath: string, timestamp: number) =>
+      invoke<boolean>(IPC.VERSION_REVERT, { workspacePath, relPath, timestamp }),
+    read: (workspacePath: string, relPath: string, timestamp: number) =>
+      invoke<string | null>(IPC.VERSION_READ, { workspacePath, relPath, timestamp }),
+  },
+
   memory: {
     get: (workspacePath: string, agentName: string) =>
       invoke<{ version: number; agentName: string; entries: Array<{ id: string; content: string; type: string; createdAt: number; lastAccessedAt: number; accessCount: number; source: string }>; conversationSummary: string; lastUpdatedAt: number }>(

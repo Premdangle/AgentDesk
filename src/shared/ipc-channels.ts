@@ -69,6 +69,21 @@ export const IPC = {
   EXPORT_TRAINING_JSONL: 'export:trainingJsonl',
   EXPORT_CONTEXT_BUNDLE: 'export:contextBundle',
 
+  // Git
+  GIT_IS_REPO: 'git:isRepo',
+  GIT_BRANCH: 'git:branch',
+  GIT_STATUS: 'git:status',
+  GIT_DIFF: 'git:diff',
+  GIT_LOG: 'git:log',
+  GIT_BLAME: 'git:blame',
+  GIT_GREP: 'git:grep',
+
+  // Versioning
+  VERSION_SAVE: 'version:save',
+  VERSION_LIST: 'version:list',
+  VERSION_REVERT: 'version:revert',
+  VERSION_READ: 'version:read',
+
   // Memory
   MEMORY_GET: 'memory:get',
   MEMORY_ADD_ENTRY: 'memory:addEntry',

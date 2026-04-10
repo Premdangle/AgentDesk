@@ -10,6 +10,8 @@ import { registerTerminalIpc } from './terminal.ipc'
 import { registerExportIpc } from './export.ipc'
 import { registerContextIpc } from './context.ipc'
 import { registerMemoryIpc } from './memory.ipc'
+import { registerGitIpc } from './git.ipc'
+import { registerVersioningIpc } from './versioning.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -23,4 +25,6 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerExportIpc(win)
   registerContextIpc(win)
   registerMemoryIpc()
+  registerGitIpc()
+  registerVersioningIpc()
 }
