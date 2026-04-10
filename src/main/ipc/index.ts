@@ -1,0 +1,24 @@
+import type { BrowserWindow } from 'electron'
+import { registerWorkspaceIpc } from './workspace.ipc'
+import { registerAgentIpc } from './agent.ipc'
+import { registerFilesIpc } from './files.ipc'
+import { registerOcrIpc } from './ocr.ipc'
+import { registerPdfIpc } from './pdf.ipc'
+import { registerIndexFilesIpc } from './index-files.ipc'
+import { registerConfigIpc } from './config.ipc'
+import { registerTerminalIpc } from './terminal.ipc'
+import { registerExportIpc } from './export.ipc'
+import { registerContextIpc } from './context.ipc'
+
+export function registerAllIpc(win: BrowserWindow): void {
+  registerWorkspaceIpc(win)
+  registerAgentIpc()
+  registerFilesIpc()
+  registerOcrIpc()
+  registerPdfIpc()
+  registerIndexFilesIpc()
+  registerConfigIpc()
+  registerTerminalIpc()
+  registerExportIpc(win)
+  registerContextIpc(win)
+}

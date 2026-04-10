@@ -1,0 +1,150 @@
+import { IPC } from '@shared/ipc-channels'
+import type { WorkspaceInfo, RecentWorkspace } from '../types/workspace'
+import type { AgentConfig, AgentMessage } from '../types/agent'
+import type { FileTreeNode, FileReadResult, OcrResult, PdfResult } from '../types/files'
+import type { WorkspaceConfig } from '../types/workspace'
+import type { FileIndex } from '../types/files'
+
+declare global {
+  interface Window {
+    electron: {
+      invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
+      on: (channel: string, listener: (...args: unknown[]) => void) => () => void
+    }
+  }
+}
+
+function invoke<T>(channel: string, payload?: unknown): Promise<T> {
+  return window.electron.invoke(channel, payload) as Promise<T>
+}
+
+export const bridge = {
+  workspace: {
+    openDialog: () => invoke<WorkspaceInfo | null>(IPC.WORKSPACE_OPEN_DIALOG),
+    create: (name: string) => invoke<WorkspaceInfo | null>(IPC.WORKSPACE_CREATE, { name }),
+    openPath: (path: string) => invoke<WorkspaceInfo | null>(IPC.WORKSPACE_OPEN_PATH, { path }),
+    close: () => invoke<null>(IPC.WORKSPACE_CLOSE),
+    getRecent: () => invoke<RecentWorkspace[]>(IPC.WORKSPACE_GET_RECENT),
+    removeRecent: (path: string) => invoke<RecentWorkspace[]>(IPC.WORKSPACE_REMOVE_RECENT, { path }),
+    clearRecent: () => invoke<RecentWorkspace[]>(IPC.WORKSPACE_CLEAR_RECENT),
+  },
+
+  agent: {
+    list: (workspacePath: string) => invoke<AgentConfig[]>(IPC.AGENT_LIST, { workspacePath }),
+    create: (payload: { workspacePath: string; displayName: string; systemPrompt: string; providerId: string; modelId: string }) =>
+      invoke<AgentConfig>(IPC.AGENT_CREATE, payload),
+    update: (workspacePath: string, name: string, patch: Partial<AgentConfig>) =>
+      invoke<AgentConfig>(IPC.AGENT_UPDATE, { workspacePath, name, patch }),
+    delete: (workspacePath: string, name: string) =>
+      invoke<void>(IPC.AGENT_DELETE, { workspacePath, name }),
+    loadHistory: (workspacePath: string, name: string) =>
+      invoke<AgentMessage[]>(IPC.AGENT_LOAD_HISTORY, { workspacePath, name }),
+    appendMessage: (workspacePath: string, name: string, message: AgentMessage) =>
+      invoke<void>(IPC.AGENT_APPEND_MESSAGE, { workspacePath, name, message }),
+    clearHistory: (workspacePath: string, name: string) =>
+      invoke<void>(IPC.AGENT_CLEAR_HISTORY, { workspacePath, name }),
+  },
+
+  files: {
+    listTree: (workspacePath: string) => invoke<FileTreeNode[]>(IPC.FILES_LIST_TREE, { workspacePath }),
+    read: (workspacePath: string, relPath: string) =>
+      invoke<FileReadResult>(IPC.FILES_READ, { workspacePath, relPath }),
+    write: (workspacePath: string, relPath: string, content: string) =>
+      invoke<void>(IPC.FILES_WRITE, { workspacePath, relPath, content }),
+    delete: (workspacePath: string, relPath: string) =>
+      invoke<void>(IPC.FILES_DELETE, { workspacePath, relPath }),
+    rename: (workspacePath: string, oldPath: string, newPath: string) =>
+      invoke<void>(IPC.FILES_RENAME, { workspacePath, oldPath, newPath }),
+    createDir: (workspacePath: string, relPath: string) =>
+      invoke<void>(IPC.FILES_CREATE_DIR, { workspacePath, relPath }),
+  },
+
+  ocr: {
+    image: (workspacePath: string, relPath: string) =>
+      invoke<OcrResult>(IPC.OCR_IMAGE, { workspacePath, relPath }),
+  },
+
+  pdf: {
+    extract: (workspacePath: string, relPath: string) =>
+      invoke<PdfResult>(IPC.PDF_EXTRACT, { workspacePath, relPath }),
+  },
+
+  index: {
+    get: (workspacePath: string) => invoke<FileIndex | null>(IPC.INDEX_GET, { workspacePath }),
+    rebuild: (workspacePath: string) => invoke<FileIndex>(IPC.INDEX_REBUILD, { workspacePath }),
+    getFileText: (workspacePath: string, relPath: string) =>
+      invoke<string>(IPC.INDEX_GET_FILE_TEXT, { workspacePath, relPath }),
+  },
+
+  config: {
+    get: (workspacePath: string) => invoke<WorkspaceConfig>(IPC.CONFIG_GET, { workspacePath }),
+    setKey: (workspacePath: string, providerId: string, plainKey: string) =>
+      invoke<void>(IPC.CONFIG_SET_KEY, { workspacePath, providerId, plainKey }),
+    getKey: (workspacePath: string, providerId: string) =>
+      invoke<string | null>(IPC.CONFIG_GET_KEY, { workspacePath, providerId }),
+    setSetting: (workspacePath: string, key: string, value: unknown) =>
+      invoke<void>(IPC.CONFIG_SET_SETTING, { workspacePath, key, value }),
+  },
+
+  terminal: {
+    exec: (workspacePath: string, command: string, timeoutMs?: number) =>
+      invoke<{ stdout: string; stderr: string; exitCode: number; durationMs: number }>(
+        IPC.TERMINAL_EXEC, { workspacePath, command, timeoutMs }
+      ),
+  },
+
+  scrape: {
+    url: (url: string, workspacePath: string, agentName?: string) =>
+      invoke<{ url: string; title: string; savedAs: string; charCount: number }>(
+        IPC.CONTEXT_SCRAPE_URL, { url, workspacePath, agentName }
+      ),
+    deep: (url: string, workspacePath: string, agentName?: string, maxPages?: number) =>
+      invoke<{ pages: Array<{ url: string; title: string; savedAs: string; charCount: number }>; totalChars: number; errors: string[] }>(
+        IPC.CONTEXT_SCRAPE_DEEP, { url, workspacePath, agentName, maxPages }
+      ),
+  },
+
+  context: {
+    list: (workspacePath: string, agentName: string) =>
+      invoke<Array<{ name: string; relPath: string; sizeBytes: number; addedAt: number }>>(IPC.CONTEXT_LIST, { workspacePath, agentName }),
+    addFiles: (workspacePath: string, agentName: string) =>
+      invoke<Array<{ name: string; relPath: string; sizeBytes: number; addedAt: number }> | null>(IPC.CONTEXT_ADD_FILES, { workspacePath, agentName }),
+    remove: (workspacePath: string, agentName: string, fileName: string) =>
+      invoke<void>(IPC.CONTEXT_REMOVE, { workspacePath, agentName, fileName }),
+    readAll: (workspacePath: string, agentName: string) =>
+      invoke<Array<{ name: string; content: string }>>(IPC.CONTEXT_READ_ALL, { workspacePath, agentName }),
+    openFolder: (workspacePath: string, agentName: string) =>
+      invoke<void>(IPC.CONTEXT_OPEN_FOLDER, { workspacePath, agentName }),
+  },
+
+  globalContext: {
+    list: (workspacePath: string) =>
+      invoke<Array<{ name: string; sizeBytes: number; addedAt: number }>>(IPC.GLOBAL_CONTEXT_LIST, { workspacePath }),
+    addFiles: (workspacePath: string) =>
+      invoke<Array<{ name: string; sizeBytes: number; addedAt: number }> | null>(IPC.GLOBAL_CONTEXT_ADD_FILES, { workspacePath }),
+    remove: (workspacePath: string, fileName: string) =>
+      invoke<void>(IPC.GLOBAL_CONTEXT_REMOVE, { workspacePath, fileName }),
+    readAll: (workspacePath: string) =>
+      invoke<Array<{ name: string; content: string }>>(IPC.GLOBAL_CONTEXT_READ_ALL, { workspacePath }),
+    openFolder: (workspacePath: string) =>
+      invoke<void>(IPC.GLOBAL_CONTEXT_OPEN_FOLDER, { workspacePath }),
+  },
+
+  export: {
+    markdown: (workspacePath: string, agentName: string) =>
+      invoke<string | null>(IPC.EXPORT_MARKDOWN, { workspacePath, agentName }),
+    pdf: (workspacePath: string, agentName: string) =>
+      invoke<string | null>(IPC.EXPORT_PDF, { workspacePath, agentName }),
+    trainingJsonl: (workspacePath: string) =>
+      invoke<{ filePath: string; examples: number } | null>(IPC.EXPORT_TRAINING_JSONL, { workspacePath }),
+    contextBundle: (workspacePath: string, agentName?: string, includeFiles?: string[]) =>
+      invoke<string | null>(IPC.EXPORT_CONTEXT_BUNDLE, { workspacePath, agentName, includeFiles }),
+  },
+
+  on: {
+    fileChanged: (listener: (payload: { workspacePath: string; relPath: string; eventType: string }) => void) =>
+      window.electron.on(IPC.FILE_CHANGED, listener as (...args: unknown[]) => void),
+    indexUpdated: (listener: (payload: { workspacePath: string }) => void) =>
+      window.electron.on(IPC.INDEX_UPDATED, listener as (...args: unknown[]) => void),
+  },
+}

@@ -1,0 +1,83 @@
+import type { ProviderDefinition, ProviderId } from '@/types/provider'
+
+export const PROVIDERS: ProviderDefinition[] = [
+  {
+    id: 'anthropic',
+    name: 'Anthropic',
+    color: '#D4845A',
+    bgColor: '#FFF3EE',
+    apiKeyPlaceholder: 'sk-ant-api03-...',
+    apiKeyPrefix: 'sk-ant-',
+    docsUrl: 'https://console.anthropic.com/account/keys',
+    models: [
+      { id: 'claude-opus-4-6', name: 'Claude Opus 4.6', contextWindow: 200000 },
+      { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', contextWindow: 200000 },
+      { id: 'claude-haiku-4-5-20251001', name: 'Claude Haiku 4.5', contextWindow: 200000 },
+      { id: 'claude-opus-4-5', name: 'Claude Opus 4.5', contextWindow: 200000 },
+      { id: 'claude-sonnet-4-5', name: 'Claude Sonnet 4.5', contextWindow: 200000 },
+    ],
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    color: '#10A37F',
+    bgColor: '#F0FBF7',
+    apiKeyPlaceholder: 'sk-...',
+    apiKeyPrefix: 'sk-',
+    docsUrl: 'https://platform.openai.com/api-keys',
+    models: [
+      { id: 'gpt-4o', name: 'GPT-4o', contextWindow: 128000 },
+      { id: 'gpt-4o-mini', name: 'GPT-4o Mini', contextWindow: 128000 },
+      { id: 'o4-mini', name: 'o4-mini', contextWindow: 128000 },
+      { id: 'o3', name: 'o3', contextWindow: 128000 },
+    ],
+  },
+  {
+    id: 'gemini',
+    name: 'Google Gemini',
+    color: '#4285F4',
+    bgColor: '#EEF4FF',
+    apiKeyPlaceholder: 'AIza...',
+    apiKeyPrefix: 'AIza',
+    docsUrl: 'https://aistudio.google.com/apikey',
+    models: [
+      { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', contextWindow: 1000000 },
+      { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', contextWindow: 1000000 },
+      { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash', contextWindow: 1000000 },
+    ],
+  },
+  {
+    id: 'mistral',
+    name: 'Mistral AI',
+    color: '#FF7000',
+    bgColor: '#FFF4EC',
+    apiKeyPlaceholder: 'your-mistral-key',
+    apiKeyPrefix: '',
+    docsUrl: 'https://console.mistral.ai/api-keys',
+    models: [
+      { id: 'mistral-large-latest', name: 'Mistral Large', contextWindow: 128000 },
+      { id: 'mistral-small-latest', name: 'Mistral Small', contextWindow: 128000 },
+      { id: 'open-mistral-nemo', name: 'Mistral Nemo', contextWindow: 128000 },
+    ],
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    color: '#F55036',
+    bgColor: '#FFF0EE',
+    apiKeyPlaceholder: 'gsk_...',
+    apiKeyPrefix: 'gsk_',
+    docsUrl: 'https://console.groq.com/keys',
+    models: [
+      { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B', contextWindow: 128000 },
+      { id: 'llama-3.1-8b-instant', name: 'Llama 3.1 8B', contextWindow: 128000 },
+      { id: 'mixtral-8x7b-32768', name: 'Mixtral 8x7B', contextWindow: 32768 },
+    ],
+  },
+]
+
+export const PROVIDER_MAP = new Map(PROVIDERS.map((p) => [p.id, p]))
+
+export function getProvider(id: string) {
+  return PROVIDER_MAP.get(id as ProviderId)
+}

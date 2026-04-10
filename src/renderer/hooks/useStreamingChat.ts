@@ -1,0 +1,284 @@
+import { useCallback } from 'react'
+import { useChatStore } from '../stores/chatStore'
+import { useAgentStore } from '../stores/agentStore'
+import { useWorkspaceStore } from '../stores/workspaceStore'
+import { useSettingsStore } from '../stores/settingsStore'
+import { useVectorDbStore } from '../stores/vectordbStore'
+import { usePermissionStore } from '../stores/permissionStore'
+import { useFileStore } from '../stores/fileStore'
+import { bridge } from '../bridge/electron'
+import { getAdapter } from '../providers/registry'
+import { callWithTools } from '../services/toolCaller'
+import { executeTool, needsPermission } from '../services/agentTools'
+import type { ToolCallMessage } from '../services/toolCaller'
+import type { ProviderId } from '../types/provider'
+import type { AgentMessage, AgentConfig, ToolCallRecord } from '../types/agent'
+import type { SearchResult } from '../services/vectordb/types'
+
+const MAX_TOOL_ROUNDS = 15
+
+const PLAN_SYSTEM_PROMPT = `
+
+When the user asks you to plan something, respond with a structured plan using markdown checkboxes. Format:
+
+## Plan Title
+
+- [ ] Step 1: Brief description of what to do
+- [ ] Step 2: Brief description of what to do
+- [ ] Step 3: Brief description of what to do
+
+Rules:
+- Each step should be a single, actionable task
+- Use "- [ ]" checkbox format for every step
+- Include a short title and description separated by ": "
+- Keep steps concrete and specific, not vague
+- Order steps by dependency (what must happen first)
+- Typically 3-10 steps for most tasks
+- After the checklist, briefly explain the overall approach`
+
+// ── Standalone functions (no hook deps, easy to test) ────────────────────────
+
+async function resolveContext(workspacePath: string, agentName: string): Promise<string> {
+  try {
+    const [globalCtx, agentCtx] = await Promise.all([
+      bridge.globalContext.readAll(workspacePath),
+      bridge.context.readAll(workspacePath, agentName),
+    ])
+    const allCtx = [...globalCtx, ...agentCtx]
+    if (allCtx.length === 0) return ''
+    return '\n\n<context_data>\n' +
+      allCtx.map((f) => `<context_file name="${f.name}">\n${f.content}\n</context_file>`).join('\n\n') +
+      '\n</context_data>'
+  } catch { return '' }
+}
+
+async function resolvePinnedFiles(workspacePath: string, pinnedFiles: string[]) {
+  const attachments: AgentMessage['attachments'] = []
+  let text = ''
+  for (const relPath of pinnedFiles) {
+    try {
+      const content = await bridge.index.getFileText(workspacePath, relPath)
+      attachments.push({ relPath, contentSnapshot: content.slice(0, 4000), type: 'text' })
+      text += `\n\n<file path="${relPath}">\n${content}\n</file>`
+    } catch { /* skip */ }
+  }
+  return { attachments, text }
+}
+
+interface VectorDbStore {
+  config: { enabled: boolean }
+  search: (workspacePath: string, query: string) => Promise<SearchResult[]>
+}
+
+async function resolveRag(workspacePath: string, query: string, vectordb: VectorDbStore) {
+  if (!vectordb.config.enabled) return { text: '', results: [] as SearchResult[] }
+  try {
+    const results = await vectordb.search(workspacePath, query)
+    if (results.length === 0) return { text: '', results }
+    const text = '\n\n<retrieved_context>\n' +
+      results.map((r: SearchResult, i: number) =>
+        `[${i + 1}] ${r.metadata.relPath} (score: ${r.score.toFixed(2)})\n${r.content}`
+      ).join('\n\n---\n\n') +
+      '\n</retrieved_context>'
+    return { text, results }
+  } catch { return { text: '', results: [] as SearchResult[] } }
+}
+
+async function runStreamingChat(
+  providerId: ProviderId,
+  apiKey: string,
+  agent: AgentConfig,
+  fullContent: string,
+  assistantId: string,
+  abortController: AbortController,
+  ragResults: SearchResult[],
+  updateMessage: (id: string, patch: Partial<AgentMessage>) => void
+) {
+  const adapter = getAdapter(providerId)
+  const history = useChatStore.getState().messages
+    .filter((m) => !m.isStreaming && m.id !== assistantId)
+    .slice(-40)
+    .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+
+  if (history.length > 0 && history[history.length - 1].role === 'user') {
+    history[history.length - 1] = { role: 'user', content: fullContent }
+  } else {
+    history.push({ role: 'user', content: fullContent })
+  }
+
+  let accumulated = ''
+  for await (const chunk of adapter.streamChat({
+    messages: history,
+    model: agent.modelId,
+    apiKey,
+    systemPrompt: agent.systemPrompt,
+    signal: abortController.signal,
+  })) {
+    accumulated += chunk
+    updateMessage(assistantId, { content: accumulated })
+  }
+
+  const sourceNote = ragResults.length > 0
+    ? `\n\n---\n*Sources: ${[...new Set(ragResults.map((r) => r.metadata.relPath))].join(', ')}*`
+    : ''
+  updateMessage(assistantId, { content: accumulated + sourceNote, isStreaming: false })
+}
+
+async function runAgentLoop(
+  workspacePath: string,
+  providerId: ProviderId,
+  apiKey: string,
+  agent: AgentConfig,
+  fullContent: string,
+  assistantId: string,
+  updateMessage: (id: string, patch: Partial<AgentMessage>) => void
+) {
+  const allToolCalls: ToolCallRecord[] = []
+  const toolSystemPrompt = agent.systemPrompt +
+    '\n\nYou have access to the user\'s workspace. You can read, write, list, and delete files, and run terminal commands. Use tools when needed. Always explain what you\'re doing before using tools.'
+
+  const convo: ToolCallMessage[] = useChatStore.getState().messages
+    .filter((m) => !m.isStreaming && m.id !== assistantId)
+    .slice(-20)
+    .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+
+  if (convo.length > 0 && convo[convo.length - 1].role === 'user') {
+    convo[convo.length - 1] = { role: 'user', content: fullContent }
+  } else {
+    convo.push({ role: 'user', content: fullContent })
+  }
+
+  let finalText = ''
+
+  for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+    updateMessage(assistantId, {
+      content: finalText || (round > 0 ? 'Working...' : ''),
+      isStreaming: true,
+      toolCalls: allToolCalls.length ? [...allToolCalls] : undefined,
+    })
+
+    const response = await callWithTools(providerId, apiKey, agent.modelId, convo, toolSystemPrompt)
+    if (response.text) finalText += (finalText ? '\n\n' : '') + response.text
+    if (response.toolCalls.length === 0) break
+
+    convo.push(...response.rawMessages)
+
+    for (const tc of response.toolCalls) {
+      const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args }
+
+      if (needsPermission(tc.name)) {
+        const approved = await usePermissionStore.getState().requestPermission({
+          id: tc.id,
+          toolName: tc.name,
+          command: tc.args['command'] as string | undefined,
+          path: tc.args['path'] as string | undefined,
+          reason: tc.args['reason'] as string | undefined,
+        })
+        if (!approved) {
+          record.result = 'User denied this action.'
+          record.isError = true
+          record.approved = false
+          allToolCalls.push(record)
+          convo.push({ role: 'tool', content: 'User denied permission for this action.', toolCallId: tc.id, name: tc.name })
+          continue
+        }
+        record.approved = true
+      }
+
+      const start = Date.now()
+      const result = await executeTool(workspacePath, tc)
+      record.result = result.content
+      record.isError = result.isError
+      record.durationMs = Date.now() - start
+      allToolCalls.push(record)
+      convo.push({ role: 'tool', content: result.content, toolCallId: tc.id, name: tc.name })
+
+      updateMessage(assistantId, {
+        content: finalText || 'Working...',
+        isStreaming: true,
+        toolCalls: [...allToolCalls],
+      })
+    }
+  }
+
+  updateMessage(assistantId, {
+    content: finalText || 'Done.',
+    isStreaming: false,
+    toolCalls: allToolCalls.length ? allToolCalls : undefined,
+  })
+}
+
+// ── Hook (thin wrapper) ──────────────────────────────────────────────────────
+
+export function useStreamingChat() {
+  const workspace = useWorkspaceStore((s) => s.workspace)
+  const activeAgent = useAgentStore((s) => s.activeAgent)
+  const { addUserMessage, addAssistantPlaceholder, updateMessage, persistAssistantMessage, setStreaming } = useChatStore()
+  const getDecryptedKey = useSettingsStore((s) => s.getDecryptedKey)
+  const vectordb = useVectorDbStore()
+
+  const sendMessage = useCallback(async (
+    content: string,
+    pinnedFiles: string[] = [],
+    useRag = false,
+    useTools = false,
+    planMode = false
+  ) => {
+    if (!workspace || !activeAgent) return
+    const workspacePath = workspace.path
+    const agentName = activeAgent.name
+    const providerId = activeAgent.providerId as ProviderId
+
+    // Build full context in parallel
+    const [contextText, pinned, rag] = await Promise.all([
+      resolveContext(workspacePath, agentName),
+      resolvePinnedFiles(workspacePath, pinnedFiles),
+      useRag ? resolveRag(workspacePath, content, vectordb) : { text: '', results: [] as SearchResult[] },
+    ])
+
+    const fullContent = content + contextText + pinned.text + rag.text
+
+    addUserMessage(workspacePath, agentName, content, pinned.attachments.length ? pinned.attachments : undefined)
+    const assistantId = addAssistantPlaceholder()
+
+    const apiKey = await getDecryptedKey(workspacePath, providerId)
+    if (!apiKey) {
+      updateMessage(assistantId, {
+        content: 'No API key configured. Go to Settings → API Keys.',
+        isStreaming: false, error: 'missing_key',
+      })
+      return
+    }
+
+    // Build the agent config, optionally augmenting the system prompt for Plan mode
+    const agentConfig = { ...(activeAgent as AgentConfig) }
+    if (planMode) {
+      agentConfig.systemPrompt += PLAN_SYSTEM_PROMPT
+    }
+
+    const abortController = new AbortController()
+    setStreaming(true, abortController)
+
+    try {
+      if (useTools) {
+        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, fullContent, assistantId, updateMessage)
+      } else {
+        await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage)
+      }
+      await persistAssistantMessage(workspacePath, agentName, assistantId)
+    } catch (err: unknown) {
+      const currentContent = useChatStore.getState().messages.find((m) => m.id === assistantId)?.content ?? ''
+      const errContent = err instanceof Error && err.name === 'AbortError'
+        ? currentContent
+        : `Error: ${err instanceof Error ? err.message : String(err)}`
+      updateMessage(assistantId, { content: errContent, isStreaming: false, error: 'stream_error' })
+    } finally {
+      setStreaming(false)
+      if (useTools) {
+        bridge.files.listTree(workspacePath).then((tree) => useFileStore.setState({ tree }))
+      }
+    }
+  }, [workspace, activeAgent, addUserMessage, addAssistantPlaceholder, updateMessage, persistAssistantMessage, setStreaming, getDecryptedKey, vectordb])
+
+  return { sendMessage }
+}

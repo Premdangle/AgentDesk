@@ -1,0 +1,77 @@
+export const IPC = {
+  // Workspace
+  WORKSPACE_OPEN_DIALOG: 'workspace:openDialog',
+  WORKSPACE_CREATE: 'workspace:create',
+  WORKSPACE_OPEN_PATH: 'workspace:openPath',
+  WORKSPACE_CLOSE: 'workspace:close',
+  WORKSPACE_GET_RECENT: 'workspace:getRecent',
+  WORKSPACE_REMOVE_RECENT: 'workspace:removeRecent',
+  WORKSPACE_CLEAR_RECENT: 'workspace:clearRecent',
+
+  // Agents
+  AGENT_LIST: 'agent:list',
+  AGENT_CREATE: 'agent:create',
+  AGENT_UPDATE: 'agent:update',
+  AGENT_DELETE: 'agent:delete',
+  AGENT_LOAD_HISTORY: 'agent:loadHistory',
+  AGENT_APPEND_MESSAGE: 'agent:appendMessage',
+  AGENT_CLEAR_HISTORY: 'agent:clearHistory',
+
+  // Files
+  FILES_LIST_TREE: 'files:listTree',
+  FILES_READ: 'files:read',
+  FILES_WRITE: 'files:write',
+  FILES_DELETE: 'files:delete',
+  FILES_RENAME: 'files:rename',
+  FILES_CREATE_DIR: 'files:createDir',
+
+  // Index
+  INDEX_GET: 'index:get',
+  INDEX_REBUILD: 'index:rebuild',
+  INDEX_GET_FILE_TEXT: 'index:getFileText',
+
+  // OCR
+  OCR_IMAGE: 'ocr:image',
+
+  // PDF
+  PDF_EXTRACT: 'pdf:extract',
+
+  // Config (API keys + settings)
+  CONFIG_GET: 'config:get',
+  CONFIG_SET_KEY: 'config:setKey',
+  CONFIG_GET_KEY: 'config:getKey',
+  CONFIG_SET_SETTING: 'config:setSetting',
+
+  // Agent Context (per-agent)
+  CONTEXT_LIST: 'context:list',
+  CONTEXT_ADD_FILES: 'context:addFiles',
+  CONTEXT_REMOVE: 'context:remove',
+  CONTEXT_READ_ALL: 'context:readAll',
+  CONTEXT_OPEN_FOLDER: 'context:openFolder',
+
+  // Context Scraping
+  CONTEXT_SCRAPE_URL: 'context:scrapeUrl',
+  CONTEXT_SCRAPE_DEEP: 'context:scrapeDeep',
+
+  // Global Context (workspace-wide, applies to all agents)
+  GLOBAL_CONTEXT_LIST: 'globalContext:list',
+  GLOBAL_CONTEXT_ADD_FILES: 'globalContext:addFiles',
+  GLOBAL_CONTEXT_REMOVE: 'globalContext:remove',
+  GLOBAL_CONTEXT_READ_ALL: 'globalContext:readAll',
+  GLOBAL_CONTEXT_OPEN_FOLDER: 'globalContext:openFolder',
+
+  // Terminal
+  TERMINAL_EXEC: 'terminal:exec',
+
+  // Export
+  EXPORT_MARKDOWN: 'export:markdown',
+  EXPORT_PDF: 'export:pdf',
+  EXPORT_TRAINING_JSONL: 'export:trainingJsonl',
+  EXPORT_CONTEXT_BUNDLE: 'export:contextBundle',
+
+  // Push events (main → renderer)
+  FILE_CHANGED: 'file:changed',
+  INDEX_UPDATED: 'index:updated',
+} as const
+
+export type IpcChannel = (typeof IPC)[keyof typeof IPC]
