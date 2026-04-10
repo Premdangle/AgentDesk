@@ -5,9 +5,24 @@ const openaiAdapter: ProviderAdapter = {
   id: 'openai',
 
   async *streamChat(options: StreamOptions) {
-    const messages = options.systemPrompt
-      ? [{ role: 'system', content: options.systemPrompt }, ...options.messages]
-      : options.messages
+    const messages = (options.systemPrompt
+      ? [{ role: 'system' as const, content: options.systemPrompt, images: undefined as undefined }, ...options.messages]
+      : [...options.messages]
+    ).map((m) => {
+      // Convert images to OpenAI vision format
+      if (m.images && m.images.length > 0 && m.role === 'user') {
+        const content: Array<Record<string, unknown>> = []
+        for (const img of m.images) {
+          content.push({
+            type: 'image_url',
+            image_url: { url: `data:${img.mimeType};base64,${img.data}` },
+          })
+        }
+        content.push({ type: 'text', text: m.content })
+        return { role: m.role, content }
+      }
+      return { role: m.role, content: m.content }
+    })
 
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',

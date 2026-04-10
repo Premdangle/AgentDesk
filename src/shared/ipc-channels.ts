@@ -84,6 +84,24 @@ export const IPC = {
   VERSION_REVERT: 'version:revert',
   VERSION_READ: 'version:read',
 
+  // Custom Tools
+  CUSTOM_TOOL_LIST: 'customTool:list',
+  CUSTOM_TOOL_CREATE: 'customTool:create',
+  CUSTOM_TOOL_DELETE: 'customTool:delete',
+  CUSTOM_TOOL_EXECUTE: 'customTool:execute',
+
+  // Integrations
+  INTEGRATION_LIST: 'integration:list',
+  INTEGRATION_CREATE: 'integration:create',
+  INTEGRATION_DELETE: 'integration:delete',
+  INTEGRATION_TEST: 'integration:test',
+
+  // Plugins
+  PLUGIN_LIST: 'plugin:list',
+  PLUGIN_ENABLE: 'plugin:enable',
+  PLUGIN_REMOVE: 'plugin:remove',
+  PLUGIN_TOOLS: 'plugin:tools',
+
   // Search
   SEARCH_FULLTEXT: 'search:fulltext',
   SEARCH_REGEX: 'search:regex',

@@ -22,6 +22,8 @@ export interface ToolCallMessage {
   toolCalls?: ToolCall[]
   toolCallId?: string
   name?: string
+  /** Image attachments for vision-capable models */
+  images?: Array<{ type: 'image'; data: string; mimeType: string }>
 }
 
 export interface ToolCallResponse {
@@ -102,7 +104,17 @@ function messagesToAnthropic(messages: ToolCallMessage[]) {
   const result: unknown[] = []
   for (const m of messages) {
     if (m.role === 'user') {
-      result.push({ role: 'user', content: m.content })
+      // Support image content blocks for vision
+      if (m.images && m.images.length > 0) {
+        const parts: unknown[] = []
+        for (const img of m.images) {
+          parts.push({ type: 'image', source: { type: 'base64', media_type: img.mimeType, data: img.data } })
+        }
+        parts.push({ type: 'text', text: m.content })
+        result.push({ role: 'user', content: parts })
+      } else {
+        result.push({ role: 'user', content: m.content })
+      }
     } else if (m.role === 'assistant') {
       const content: unknown[] = []
       if (m.content) content.push({ type: 'text', text: m.content })

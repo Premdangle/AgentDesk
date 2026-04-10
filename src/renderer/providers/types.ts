@@ -1,8 +1,17 @@
 import type { ProviderId } from '@/types/provider'
 
+export interface ImageContent {
+  type: 'image'
+  /** Base64-encoded image data */
+  data: string
+  mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system'
   content: string
+  /** Optional image attachments for vision-capable models */
+  images?: ImageContent[]
 }
 
 export interface StreamOptions {

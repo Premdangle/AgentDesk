@@ -491,8 +491,15 @@ export async function executeTool(
         return { id, content: `Reverted ${relPath} to version from ${new Date(timestamp).toISOString()}`, isError: false }
       }
 
-      default:
-        return { id, content: `Unknown tool: ${name}`, isError: true }
+      default: {
+        // Try custom tool execution
+        try {
+          const result = await bridge.customTools.execute(workspacePath, name, args)
+          return { id, content: result.content, isError: result.isError }
+        } catch {
+          return { id, content: `Unknown tool: ${name}`, isError: true }
+        }
+      }
     }
   } catch (err: unknown) {
     return { id, content: `Error: ${err instanceof Error ? err.message : String(err)}`, isError: true }

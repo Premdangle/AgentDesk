@@ -141,6 +141,39 @@ export const bridge = {
       invoke<string | null>(IPC.EXPORT_CONTEXT_BUNDLE, { workspacePath, agentName, includeFiles }),
   },
 
+  customTools: {
+    list: (workspacePath: string) =>
+      invoke<Array<{ name: string; description: string; parameters: Record<string, unknown>; executor: Record<string, unknown> }>>(IPC.CUSTOM_TOOL_LIST, { workspacePath }),
+    create: (workspacePath: string, tool: Record<string, unknown>) =>
+      invoke<Record<string, unknown>>(IPC.CUSTOM_TOOL_CREATE, { workspacePath, tool }),
+    delete: (workspacePath: string, toolName: string) =>
+      invoke<void>(IPC.CUSTOM_TOOL_DELETE, { workspacePath, toolName }),
+    execute: (workspacePath: string, toolName: string, args: Record<string, unknown>) =>
+      invoke<{ content: string; isError: boolean }>(IPC.CUSTOM_TOOL_EXECUTE, { workspacePath, toolName, args }),
+  },
+
+  integrations: {
+    list: (workspacePath: string) =>
+      invoke<Array<{ id: string; name: string; type: string; enabled: boolean; lastTestResult?: string }>>(IPC.INTEGRATION_LIST, { workspacePath }),
+    create: (workspacePath: string, integration: Record<string, unknown>) =>
+      invoke<{ id: string; name: string }>(IPC.INTEGRATION_CREATE, { workspacePath, integration }),
+    delete: (workspacePath: string, integrationId: string) =>
+      invoke<void>(IPC.INTEGRATION_DELETE, { workspacePath, integrationId }),
+    test: (workspacePath: string, integrationId: string) =>
+      invoke<{ success: boolean; message: string }>(IPC.INTEGRATION_TEST, { workspacePath, integrationId }),
+  },
+
+  plugins: {
+    list: (workspacePath: string) =>
+      invoke<Array<{ name: string; version: string; description: string; enabled: boolean; toolCount: number }>>(IPC.PLUGIN_LIST, { workspacePath }),
+    enable: (workspacePath: string, pluginName: string, enabled: boolean) =>
+      invoke<void>(IPC.PLUGIN_ENABLE, { workspacePath, pluginName, enabled }),
+    remove: (workspacePath: string, pluginName: string) =>
+      invoke<void>(IPC.PLUGIN_REMOVE, { workspacePath, pluginName }),
+    tools: (workspacePath: string) =>
+      invoke<Array<{ pluginName: string; name: string; description: string }>>(IPC.PLUGIN_TOOLS, { workspacePath }),
+  },
+
   search: {
     fulltext: (workspacePath: string, query: string, maxResults?: number, fileGlob?: string) =>
       invoke<Array<{ relPath: string; line: number; content: string; score: number }>>(

@@ -9,7 +9,21 @@ const anthropicAdapter: ProviderAdapter = {
 
     const messages = options.messages
       .filter((m) => m.role !== 'system')
-      .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+      .map((m) => {
+        // If the message has images, build a multi-part content array
+        if (m.images && m.images.length > 0 && m.role === 'user') {
+          const parts: Array<Record<string, unknown>> = []
+          for (const img of m.images) {
+            parts.push({
+              type: 'image',
+              source: { type: 'base64', media_type: img.mimeType, data: img.data },
+            })
+          }
+          parts.push({ type: 'text', text: m.content })
+          return { role: m.role as 'user' | 'assistant', content: parts }
+        }
+        return { role: m.role as 'user' | 'assistant', content: m.content }
+      })
 
     const systemMsg = options.systemPrompt ??
       options.messages.find((m) => m.role === 'system')?.content ??
