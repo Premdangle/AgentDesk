@@ -16,7 +16,9 @@ import { registerTasksIpc } from './tasks.ipc'
 import { registerSearchIpc } from './search.ipc'
 import { registerCustomToolsIpc } from './customTools.ipc'
 import { registerAuditIpc } from './audit.ipc'
+import { registerRagIpc } from './rag.ipc'
 import { registerCollaborationIpc } from './collaboration.ipc'
+import { registerTrainingIpc } from './training.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -37,4 +39,6 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerCustomToolsIpc()
   registerAuditIpc()
   registerCollaborationIpc(win)
+  registerRagIpc()
+  registerTrainingIpc()
 }

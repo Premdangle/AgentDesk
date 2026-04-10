@@ -34,3 +34,18 @@ npm-debug.log*
 *.dmg
 *.zip
 *.app
+
+# Python backend
+backend/.venv/
+backend/__pycache__/
+backend/*.egg-info/
+backend/agentdesk_rag/__pycache__/
+backend/agentdesk_rag/**/__pycache__/
+*.pyc
+*.pyo
+
+# RAG / ChromaDB local data
+.chromadb/
+
+# Port files (temp)
+*.port

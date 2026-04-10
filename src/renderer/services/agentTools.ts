@@ -47,12 +47,12 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   },
   {
     name: 'write_file',
-    description: 'Create or overwrite a file. You MUST provide the COMPLETE file content — every single line. Do NOT summarize, truncate, or use placeholders like "// rest of code". The content parameter must be the exact text that should appear in the file.',
+    description: 'Create or overwrite a file. BOTH "path" and "content" are REQUIRED in the same call. Generate the full file text and pass it as the "content" argument. Never call this with just a path.',
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Relative file path. Parent directories are created automatically. Example: "src/utils/helpers.ts"' },
-        content: { type: 'string', description: 'The COMPLETE file content. Must include ALL code/text — no abbreviations, no "..." placeholders. Every line of the file must be included.' },
+        path: { type: 'string', description: 'Relative file path. Parent dirs created automatically.' },
+        content: { type: 'string', description: 'REQUIRED. The COMPLETE file content — every single line. Generate the full document/code and pass it here.' },
       },
       required: ['path', 'content'],
     },
@@ -257,7 +257,8 @@ export function needsPermission(toolName: string): boolean {
 
 export async function executeTool(
   workspacePath: string,
-  toolCall: ToolCall
+  toolCall: ToolCall,
+  agentName?: string
 ): Promise<ToolResult> {
   const { id, name, args } = toolCall
   try {
@@ -275,9 +276,14 @@ export async function executeTool(
       case 'write_file': {
         const relPath = args['path'] as string
         if (!relPath) return { id, content: 'Error: write_file requires a "path" argument', isError: true }
-        const content = String(args['content'] ?? '')
-        if (!content) return { id, content: 'Error: write_file requires a non-empty "content" argument. You must provide the COMPLETE file content.', isError: true }
-        // Save version before overwriting
+        const rawContent = args['content']
+        if (rawContent === undefined || rawContent === null || String(rawContent).trim() === '') {
+          // Don't return isError:true — that causes the AI to retry in a loop.
+          // Instead, create the file empty and tell the AI to use edit_file to add content.
+          await bridge.files.write(workspacePath, relPath, '')
+          return { id, content: `Warning: Created "${relPath}" as an empty file because no content was provided. Use edit_file with old_text="" and new_text="<your content>" to add content, or call write_file again with the full content argument.`, isError: false }
+        }
+        const content = String(rawContent)
         await bridge.versioning.save(workspacePath, relPath).catch(() => {})
         await bridge.files.write(workspacePath, relPath, content)
         return { id, content: `File written: ${relPath} (${content.length} chars, ${content.split('\n').length} lines)`, isError: false }
@@ -362,11 +368,25 @@ export async function executeTool(
         const pattern = args['pattern'] as string
         if (!pattern) return { id, content: 'Error: search_files requires a "pattern" argument', isError: true }
         const fileGlob = args['file_glob'] as string | undefined
-        const result = await bridge.git.grep(workspacePath, pattern, fileGlob)
-        const preview = result.length > 12000
-          ? result.slice(0, 12000) + `\n\n... (truncated, ${result.length} chars total)`
-          : result
-        return { id, content: preview, isError: false }
+        // Try git grep first, fall back to full-text search for non-git repos
+        try {
+          const result = await bridge.git.grep(workspacePath, pattern, fileGlob)
+          if (result && result !== '(no matches)') {
+            const preview = result.length > 12000
+              ? result.slice(0, 12000) + `\n\n... (truncated, ${result.length} chars total)`
+              : result
+            return { id, content: preview, isError: false }
+          }
+        } catch { /* not a git repo or git grep failed */ }
+        // Fallback: use full-text search
+        try {
+          const results = await bridge.search.regex(workspacePath, pattern, 30, fileGlob)
+          if (results.length === 0) return { id, content: '(no matches)', isError: false }
+          const lines = results.map((r) => `${r.relPath}:${r.line}: ${r.content}`).join('\n')
+          return { id, content: lines.length > 12000 ? lines.slice(0, 12000) + '\n...(truncated)' : lines, isError: false }
+        } catch {
+          return { id, content: '(search not available)', isError: false }
+        }
       }
 
       // ── Batch read ──────────────────────────────────────────────────────────
@@ -422,13 +442,12 @@ export async function executeTool(
         const content = args['content'] as string
         const memType = args['type'] as 'fact' | 'preference' | 'instruction'
         if (!content) return { id, content: 'Error: remember requires a "content" argument', isError: true }
-        await bridge.memory.addEntry(workspacePath, toolCall.args['_agentName'] as string || '', content, memType || 'fact', 'explicit')
+        await bridge.memory.addEntry(workspacePath, agentName || '', content, memType || 'fact', 'explicit')
         return { id, content: `Remembered: "${content}" (type: ${memType || 'fact'})`, isError: false }
       }
 
       case 'recall': {
-        const agentName = toolCall.args['_agentName'] as string || ''
-        const memory = await bridge.memory.get(workspacePath, agentName)
+        const memory = await bridge.memory.get(workspacePath, agentName || '')
         if (memory.entries.length === 0 && !memory.conversationSummary) {
           return { id, content: 'No memories stored yet.', isError: false }
         }

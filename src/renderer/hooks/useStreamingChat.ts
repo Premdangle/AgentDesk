@@ -4,6 +4,8 @@ import { useAgentStore } from '../stores/agentStore'
 import { useWorkspaceStore } from '../stores/workspaceStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useVectorDbStore } from '../stores/vectordbStore'
+import { useRagStore } from '../stores/ragStore'
+import { ragClient } from '../services/ragClient'
 import { usePermissionStore } from '../stores/permissionStore'
 import { useFileStore } from '../stores/fileStore'
 import { bridge } from '../bridge/electron'
@@ -30,22 +32,36 @@ Wrap your detailed reasoning process in <thinking> tags, then provide your final
 
 const PLAN_SYSTEM_PROMPT = `
 
-When the user asks you to plan something, respond with a structured plan using markdown checkboxes. Format:
+You are in PLAN mode. Follow these rules:
 
-## Plan Title
+When the user asks you to plan something, respond with a COMPLETE structured plan in markdown format. The plan will be automatically saved as a file.
 
-- [ ] Step 1: Brief description of what to do
-- [ ] Step 2: Brief description of what to do
-- [ ] Step 3: Brief description of what to do
+Your response MUST start with a markdown heading and contain a checklist:
+
+# Plan Title
+
+> Summary: Brief description of the overall approach
+
+## Steps
+- [ ] Step 1: Description of first task
+- [ ] Step 2: Description of second task
+- [ ] Step 3: Description of third task
+
+## Notes
+- Any relevant notes, dependencies, or considerations
 
 Rules:
 - Each step should be a single, actionable task
 - Use "- [ ]" checkbox format for every step
-- Include a short title and description separated by ": "
-- Keep steps concrete and specific, not vague
 - Order steps by dependency (what must happen first)
-- Typically 3-10 steps for most tasks
-- After the checklist, briefly explain the overall approach`
+- Typically 3-15 steps for most tasks
+- Be specific and concrete, not vague
+
+When the user says "next", "go", "continue", or "execute":
+- Use the available tools to execute the FIRST unchecked step only
+- After executing, update the plan file by changing "- [ ]" to "- [x]" for that step using edit_file
+- Tell the user what you did and ask if they want to continue
+- Execute only ONE step per message, then wait for approval`
 
 // ── Standalone functions (no hook deps, easy to test) ────────────────────────
 
@@ -96,6 +112,26 @@ interface VectorDbStore {
 }
 
 async function resolveRag(workspacePath: string, query: string, vectordb: VectorDbStore) {
+  // Try new RAG backend first (Python hybrid search) with 10s timeout
+  const ragStore = useRagStore.getState()
+  if (ragStore.isReady) {
+    try {
+      const results = await Promise.race([
+        ragStore.search(workspacePath, query),
+        new Promise<SearchResult[]>((_, reject) => setTimeout(() => reject(new Error('RAG timeout')), 10_000)),
+      ])
+      if (results.length > 0) {
+        const text = '\n\n<retrieved_context>\n' +
+          results.map((r: SearchResult, i: number) =>
+            `[${i + 1}] ${r.metadata.relPath} (score: ${r.score.toFixed(2)})\n${r.content}`
+          ).join('\n\n---\n\n') +
+          '\n</retrieved_context>'
+        return { text, results }
+      }
+    } catch { /* fall through to legacy */ }
+  }
+
+  // Fallback: legacy vector DB store
   if (!vectordb.config.enabled) return { text: '', results: [] as SearchResult[] }
   try {
     const results = await vectordb.search(workspacePath, query)
@@ -181,6 +217,7 @@ async function runAgentLoop(
   fullContent: string,
   assistantId: string,
   updateMessage: (id: string, patch: Partial<AgentMessage>) => void,
+  agentName: string = '',
   memoryContext: string = '',
   contextText: string = '',
   pinnedText: string = '',
@@ -204,12 +241,12 @@ You have access to the user's workspace folder with these tools:
 - create_patch: Preview a diff of proposed changes without applying them
 - revert_file: Revert a file to a previous version or list available versions
 
-IMPORTANT RULES:
-1. When using write_file, ALWAYS provide the COMPLETE file content. Never truncate or use placeholders.
-2. For small changes to existing files, prefer edit_file over write_file — it's safer and faster.
-3. Always read_file first before editing to see the current content.
-4. Use search_files to find code before modifying it. Use git_status/git_diff to check your work.
-5. Explain what you're doing before each tool call.`
+CRITICAL RULES:
+1. write_file REQUIRES both "path" AND "content" arguments in the SAME tool call. The "content" must be the ENTIRE file text — every line. NEVER call write_file without the content argument.
+2. For small changes, prefer edit_file over write_file.
+3. Always read_file first before editing.
+4. Use search_files to find code before modifying.
+5. When creating documents (markdown, text, etc.), generate the FULL content and pass it in the "content" argument.`
     + memoryContext + contextText + pinnedText + ragText
 
   // Use budget allocator to trim history
@@ -271,7 +308,7 @@ IMPORTANT RULES:
         const safeResults = await Promise.all(safeTools.map(async (tc) => {
           const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args }
           const start = Date.now()
-          const result = await executeTool(workspacePath, tc)
+          const result = await executeTool(workspacePath, tc, agentName)
           record.result = result.content
           record.isError = result.isError
           record.durationMs = Date.now() - start
@@ -312,7 +349,7 @@ IMPORTANT RULES:
         record.approved = true
 
         const start = Date.now()
-        const result = await executeTool(workspacePath, tc)
+        const result = await executeTool(workspacePath, tc, agentName)
         record.result = result.content
         record.isError = result.isError
         record.durationMs = Date.now() - start
@@ -379,18 +416,18 @@ export function useStreamingChat() {
     const agentName = activeAgent.name
     const providerId = activeAgent.providerId as ProviderId
 
-    // Build full context in parallel (now includes memory + instructions)
+    // Build full context in parallel — each resolver catches its own errors
     const [contextText, pinned, rag, memoryContext, instructionsText] = await Promise.all([
-      resolveContext(workspacePath, agentName),
-      resolvePinnedFiles(workspacePath, pinnedFiles),
-      useRag ? resolveRag(workspacePath, content, vectordb) : { text: '', results: [] as SearchResult[] },
-      resolveMemory(workspacePath, agentName),
-      resolveInstructions(workspacePath),
+      resolveContext(workspacePath, agentName).catch(() => ''),
+      resolvePinnedFiles(workspacePath, pinnedFiles).catch(() => ({ attachments: [] as AgentMessage['attachments'], text: '' })),
+      useRag ? resolveRag(workspacePath, content, vectordb).catch(() => ({ text: '', results: [] as SearchResult[] })) : { text: '', results: [] as SearchResult[] },
+      resolveMemory(workspacePath, agentName).catch(() => ''),
+      resolveInstructions(workspacePath).catch(() => ''),
     ])
 
     const fullContent = content + instructionsText + contextText + pinned.text + rag.text
 
-    addUserMessage(workspacePath, agentName, content, pinned.attachments.length ? pinned.attachments : undefined)
+    addUserMessage(workspacePath, agentName, content, pinned.attachments?.length ? pinned.attachments : undefined)
     const assistantId = addAssistantPlaceholder()
 
     const apiKey = await getDecryptedKey(workspacePath, providerId)
@@ -414,17 +451,58 @@ export function useStreamingChat() {
     const abortController = new AbortController()
     setStreaming(true, abortController)
 
+    // Plan mode: detect if user wants to execute (next/go/continue) vs create a new plan
+    const isPlanExecution = planMode && /^(next|go|continue|execute|yes|skip|stop)\b/i.test(content.trim())
+
     try {
-      if (useTools) {
-        // Agent mode: pass raw content — context is injected into the system prompt by runAgentLoop
-        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, memoryContext, contextText, pinned.text, rag.text)
+      if (useTools || isPlanExecution) {
+        // Agent mode OR plan execution: use tool calling
+        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext, contextText, pinned.text, rag.text)
       } else {
         await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext, contextText, pinned.text, rag.text, reasonMode)
       }
       await persistAssistantMessage(workspacePath, agentName, assistantId)
 
+      // Plan mode: auto-save the plan as a markdown file and open it
+      if (planMode && !isPlanExecution) {
+        const assistantMsg = useChatStore.getState().messages.find((m) => m.id === assistantId)
+        const planContent = assistantMsg?.content ?? ''
+        // Check if it looks like a plan (has a heading and checkboxes)
+        if (planContent.includes('# ') && planContent.includes('- [ ]')) {
+          // Extract title for filename
+          const titleMatch = planContent.match(/^#\s+(.+)/m)
+          const title = titleMatch ? titleMatch[1] : 'plan'
+          const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
+          const date = new Date().toISOString().slice(0, 10)
+          const fileName = `${slug}-${date}.md`
+
+          // Write the plan file
+          await bridge.files.write(workspacePath, fileName, planContent).catch(() => {})
+
+          // Open it in the editor and refresh tree
+          useFileStore.getState().setSelectedFile(fileName)
+          bridge.files.listTree(workspacePath).then((tree) => useFileStore.setState({ tree })).catch(() => {})
+        }
+      }
+
       // Background: update memory summary after conversation
       updateMemoryAfterConversation(workspacePath, agentName).catch(() => {})
+
+      // Training data: save exchange if enabled (JSONL + memory.md + external DBs)
+      const assistantContent = useChatStore.getState().messages.find((m) => m.id === assistantId)?.content ?? ''
+      if (assistantContent) {
+        bridge.training.enabled(workspacePath).then((enabled) => {
+          if (!enabled) return
+          // 1. JSONL append (local)
+          bridge.training.append(workspacePath, agentName, agentConfig.systemPrompt, content, assistantContent).catch(() => {})
+          // 2. Memory export as .md (local)
+          bridge.memory.exportMd(workspacePath, agentName).catch(() => {})
+          // 3. External DB write (if RAG backend running)
+          if (useRagStore.getState().isReady) {
+            ragClient.ingestTrainingPair(workspacePath, agentName, agentConfig.systemPrompt, content, assistantContent).catch(() => {})
+          }
+        }).catch(() => {})
+      }
     } catch (err: unknown) {
       const currentContent = useChatStore.getState().messages.find((m) => m.id === assistantId)?.content ?? ''
       if (err instanceof Error && err.name === 'AbortError') {

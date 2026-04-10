@@ -84,6 +84,18 @@ export const IPC = {
   VERSION_REVERT: 'version:revert',
   VERSION_READ: 'version:read',
 
+  // Training Data
+  TRAINING_APPEND: 'training:append',
+  TRAINING_STATS: 'training:stats',
+  TRAINING_CLEAR: 'training:clear',
+  TRAINING_ENABLED: 'training:enabled',
+
+  // RAG Backend
+  RAG_GET_PORT: 'rag:getPort',
+  RAG_START: 'rag:start',
+  RAG_STOP: 'rag:stop',
+  RAG_STATUS: 'rag:status',
+
   // Sync / Collaboration
   SYNC_CONNECT: 'sync:connect',
   SYNC_DISCONNECT: 'sync:disconnect',
@@ -145,6 +157,7 @@ export const IPC = {
   MEMORY_UPDATE_SUMMARY: 'memory:updateSummary',
   MEMORY_BUILD_CONTEXT: 'memory:buildContext',
   MEMORY_CLEAR: 'memory:clear',
+  MEMORY_EXPORT_MD: 'memory:exportMd',
 
   // Tasks
   TASK_CREATE: 'task:create',

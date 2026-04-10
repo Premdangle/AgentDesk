@@ -1,14 +1,18 @@
-import { useState } from 'react'
-import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3 } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen } from 'lucide-react'
 import { Button } from '../ui/button'
 import { AgentItem } from './AgentItem'
 import { NewAgentDialog } from './NewAgentDialog'
 import { SettingsSheet } from '../settings/SettingsSheet'
+import { FileTreeNode } from '../files/FileTreeNode'
 import { useAgentStore } from '../../stores/agentStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useChatStore } from '../../stores/chatStore'
+import { useFileStore } from '../../stores/fileStore'
+import { useRagStore } from '../../stores/ragStore'
 import { useWorkspace } from '../../hooks/useWorkspace'
 import { bridge } from '../../bridge/electron'
+import { cn } from '../../lib/utils'
 
 export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'admin' | null
 
@@ -20,9 +24,62 @@ interface Props {
 export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   const { agents, activeAgent, setActiveAgent, deleteAgent } = useAgentStore()
   const { workspace } = useWorkspaceStore()
+  const { tree, loadTree } = useFileStore()
   const { openWorkspace } = useWorkspace()
+  const { config: ragConfig, isReady: ragReady, isStarting: ragStarting, port: ragPort, loadConfig: loadRagConfig, saveConfig: saveRagConfig, start: startRag, stop: stopRag } = useRagStore()
   const [newAgentOpen, setNewAgentOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [filesExpanded, setFilesExpanded] = useState(true)
+  const [agentsExpanded, setAgentsExpanded] = useState(true)
+  const [creating, setCreating] = useState<'file' | 'folder' | null>(null)
+  const [newFileName, setNewFileName] = useState('')
+  const [trainingEnabled, setTrainingEnabled] = useState(false)
+
+  // Load RAG config + training state when workspace changes
+  useEffect(() => {
+    if (workspace) {
+      loadRagConfig(workspace.path)
+      bridge.training.enabled(workspace.path).then(setTrainingEnabled).catch(() => {})
+    }
+  }, [workspace, loadRagConfig])
+
+  async function handleTrainingToggle() {
+    if (!workspace) return
+    const newVal = !trainingEnabled
+    await bridge.config.setSetting(workspace.path, 'trainingEnabled', newVal)
+    setTrainingEnabled(newVal)
+  }
+
+  async function handleRagToggle() {
+    if (!workspace) return
+    if (ragConfig.enabled) {
+      await stopRag()
+      await saveRagConfig(workspace.path, { ...ragConfig, enabled: false })
+    } else {
+      await saveRagConfig(workspace.path, { ...ragConfig, enabled: true })
+      await startRag(workspace.path)
+    }
+  }
+
+  function startFileCreate(type: 'file' | 'folder') {
+    setFilesExpanded(true)
+    setCreating(type)
+    setNewFileName('')
+  }
+
+  async function commitFileCreate() {
+    if (!workspace || !newFileName.trim() || !creating) { setCreating(null); return }
+    try {
+      if (creating === 'folder') {
+        await bridge.files.createDir(workspace.path, newFileName.trim())
+      } else {
+        await bridge.files.write(workspace.path, newFileName.trim(), '')
+      }
+      await loadTree(workspace.path)
+    } catch { /* failed */ }
+    setCreating(null)
+    setNewFileName('')
+  }
 
   function togglePanel(panel: SidebarPanel) {
     onPanelChange?.(activePanel === panel ? null : panel)
@@ -54,23 +111,124 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
         </button>
       </div>
 
-      {/* Agent list */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
-        {agents.length === 0 ? (
-          <p className="text-xs text-[var(--color-muted-foreground)] px-2 py-4 text-center">
-            No agents yet.<br />Create your first one.
-          </p>
-        ) : (
-          agents.map((agent) => (
-            <AgentItem
-              key={agent.name}
-              agent={agent}
-              isActive={activeAgent?.name === agent.name}
-              onSelect={() => handleSelectAgent(agent)}
-              onDelete={() => handleDeleteAgent(agent.name)}
-            />
-          ))
+      {/* Scrollable content: Agents + Files */}
+      <div className="flex-1 overflow-y-auto">
+        {/* Agents section */}
+        <div className="border-b border-[var(--color-border)]">
+          <button onClick={() => setAgentsExpanded((v) => !v)} className="flex items-center gap-1 w-full px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
+            {agentsExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+            Agents ({agents.length})
+          </button>
+          {agentsExpanded && (
+            <div className="px-2 pb-2 space-y-0.5">
+              {agents.length === 0 ? (
+                <p className="text-xs text-[var(--color-muted-foreground)] px-2 py-2 text-center">No agents yet</p>
+              ) : (
+                agents.map((agent) => (
+                  <AgentItem
+                    key={agent.name}
+                    agent={agent}
+                    isActive={activeAgent?.name === agent.name}
+                    onSelect={() => handleSelectAgent(agent)}
+                    onDelete={() => handleDeleteAgent(agent.name)}
+                  />
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Files section */}
+        <div>
+          <div className="flex items-center w-full px-3 py-1.5">
+            <button onClick={() => setFilesExpanded((v) => !v)} className="flex items-center gap-1 flex-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
+              {filesExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+              Files
+            </button>
+            {filesExpanded && (
+              <div className="flex items-center gap-0.5">
+                <button title="New file" className="p-0.5 rounded hover:bg-[var(--color-accent)]" onClick={() => startFileCreate('file')}>
+                  <FilePlus className="w-3 h-3 text-[var(--color-muted-foreground)]" />
+                </button>
+                <button title="New folder" className="p-0.5 rounded hover:bg-[var(--color-accent)]" onClick={() => startFileCreate('folder')}>
+                  <FolderPlus className="w-3 h-3 text-[var(--color-muted-foreground)]" />
+                </button>
+              </div>
+            )}
+          </div>
+          {filesExpanded && (
+            <div className="px-1 pb-2">
+              {/* Inline create input */}
+              {creating && (
+                <div className="flex items-center gap-1 px-2 py-0.5 ml-1">
+                  <span className="text-[10px]">{creating === 'folder' ? '📁' : '📄'}</span>
+                  <input
+                    autoFocus
+                    value={newFileName}
+                    onChange={(e) => setNewFileName(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') commitFileCreate(); if (e.key === 'Escape') setCreating(null) }}
+                    onBlur={commitFileCreate}
+                    placeholder={creating === 'folder' ? 'folder-name' : 'file.txt'}
+                    className="flex-1 text-[11px] bg-transparent border-b border-[var(--color-primary)] outline-none py-0.5"
+                  />
+                </div>
+              )}
+              {tree.length === 0 && !creating ? (
+                <p className="text-xs text-[var(--color-muted-foreground)] px-2 py-2 text-center">No files</p>
+              ) : (
+                tree.map((node) => <FileTreeNode key={node.relPath} node={node} />)
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* RAG Backend toggle */}
+      <div className="px-3 py-2 border-t border-[var(--color-border)]">
+        <div className="flex items-center gap-2">
+          <Server className={cn('w-3.5 h-3.5 shrink-0', ragReady ? 'text-green-500' : ragStarting ? 'text-blue-500' : 'text-[var(--color-muted-foreground)]')} />
+          <span className="text-xs flex-1 truncate">
+            {ragStarting ? 'Starting...' : ragReady ? 'RAG Engine' : 'RAG Engine'}
+          </span>
+          {ragStarting && <Loader2 className="w-3 h-3 text-blue-500 animate-spin shrink-0" />}
+          <button
+            onClick={handleRagToggle}
+            disabled={ragStarting}
+            className={cn(
+              'relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
+              ragConfig.enabled ? 'bg-green-500' : 'bg-[var(--color-muted)]',
+              ragStarting && 'opacity-50 cursor-wait'
+            )}
+          >
+            <span className={cn(
+              'pointer-events-none inline-block h-3 w-3 rounded-full bg-white shadow transform transition-transform',
+              ragConfig.enabled ? 'translate-x-3' : 'translate-x-0'
+            )} />
+          </button>
+        </div>
+        {ragStarting && (
+          <p className="text-[10px] text-blue-500 mt-1 ml-5.5">Installing deps & starting server...</p>
         )}
+        {ragConfig.enabled && !ragReady && !ragStarting && (
+          <p className="text-[10px] text-red-400 mt-1 ml-5.5">Failed — check Python in Settings</p>
+        )}
+      </div>
+
+      {/* Training toggle */}
+      <div className="px-3 py-1.5 border-t border-[var(--color-border)]">
+        <div className="flex items-center gap-2">
+          <BookOpen className={cn('w-3.5 h-3.5 shrink-0', trainingEnabled ? 'text-purple-500' : 'text-[var(--color-muted-foreground)]')} />
+          <span className="text-xs flex-1">Training</span>
+          <button
+            onClick={handleTrainingToggle}
+            className={cn(
+              'relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
+              trainingEnabled ? 'bg-purple-500' : 'bg-[var(--color-muted)]'
+            )}
+          >
+            <span className={cn('pointer-events-none inline-block h-3 w-3 rounded-full bg-white shadow transform transition-transform', trainingEnabled ? 'translate-x-3' : 'translate-x-0')} />
+          </button>
+        </div>
       </div>
 
       {/* Footer */}

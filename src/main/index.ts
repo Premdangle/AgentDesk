@@ -5,6 +5,7 @@ import { stopWatcher } from './services/watcher.service'
 import { terminateWorker } from './services/ocr.service'
 import { stopScheduler } from './services/scheduler.service'
 import { disconnect as disconnectSync } from './services/sync.service'
+import { stopBackend as stopRagBackend } from './services/ragBackend.service'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -58,6 +59,7 @@ app.on('before-quit', async () => {
   stopWatcher()
   stopScheduler()
   disconnectSync()
+  await stopRagBackend()
   await terminateWorker()
 })
 

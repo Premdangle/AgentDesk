@@ -166,3 +166,51 @@ export function buildMemoryContext(workspacePath: string, agentName: string): st
 
   return parts.length > 0 ? '\n\n' + parts.join('\n\n') : ''
 }
+
+// ── Markdown export ─────────────────────────────────────────────────────────
+
+/**
+ * Export agent memory as a readable markdown file.
+ * Saves to .agentdesk/agents/{agentName}-memory.md
+ */
+export function exportMemoryAsMarkdown(workspacePath: string, agentName: string): string {
+  const memory = getMemory(workspacePath, agentName)
+  const lines: string[] = [
+    `# Agent Memory: ${agentName}`,
+    `> Last updated: ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`,
+    '',
+  ]
+
+  if (memory.conversationSummary) {
+    lines.push('## Conversation Summary', '', memory.conversationSummary, '')
+  }
+
+  const facts = memory.entries.filter((e) => e.type === 'fact')
+  const prefs = memory.entries.filter((e) => e.type === 'preference')
+  const instructions = memory.entries.filter((e) => e.type === 'instruction')
+  const summaries = memory.entries.filter((e) => e.type === 'summary')
+
+  if (facts.length > 0) {
+    lines.push('## Facts', '', ...facts.map((e) => `- ${e.content}`), '')
+  }
+  if (prefs.length > 0) {
+    lines.push('## Preferences', '', ...prefs.map((e) => `- ${e.content}`), '')
+  }
+  if (instructions.length > 0) {
+    lines.push('## Instructions', '', ...instructions.map((e) => `- ${e.content}`), '')
+  }
+  if (summaries.length > 0) {
+    lines.push('## Summaries', '', ...summaries.map((e) => `- ${e.content}`), '')
+  }
+
+  if (memory.entries.length === 0 && !memory.conversationSummary) {
+    lines.push('*No memories stored yet.*', '')
+  }
+
+  lines.push('---', `*${memory.entries.length} entries | Source: .agentdesk/agents/${agentName}-memory.json*`)
+
+  const md = lines.join('\n')
+  const mdPath = path.join(workspacePath, '.agentdesk', 'agents', `${agentName}-memory.md`)
+  fs.writeFileSync(mdPath, md, 'utf-8')
+  return mdPath
+}

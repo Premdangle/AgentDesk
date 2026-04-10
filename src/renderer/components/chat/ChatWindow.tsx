@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Trash2, PanelLeft } from 'lucide-react'
+import { Trash2, PanelLeft, Brain } from 'lucide-react'
 import { MessageList } from './MessageList'
 import { ChatInput } from './ChatInput'
 import { ExportMenu } from './ExportMenu'
 import { ModeSelector } from './ModeSelector'
 import { ModelSelect } from './ModelSelect'
 import { ContextButton, ContextPanel } from './ContextPanel'
+import { MemoryPanel } from './MemoryPanel'
 import { useAgentStore } from '../../stores/agentStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useChatStore } from '../../stores/chatStore'
@@ -25,6 +26,7 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
   const { clearHistory } = useChatStore()
   const { mode, setMode } = useModeStore()
   const [contextOpen, setContextOpen] = useState(false)
+  const [memoryOpen, setMemoryOpen] = useState(false)
   const [agentCtxCount, setAgentCtxCount] = useState(0)
   const [globalCtxCount, setGlobalCtxCount] = useState(0)
   const provider = activeAgent ? PROVIDER_MAP.get(activeAgent.providerId as never) : null
@@ -81,6 +83,15 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
         {/* Context button */}
         <ContextButton onClick={() => setContextOpen((v) => !v)} agentCount={agentCtxCount} globalCount={globalCtxCount} />
 
+        {/* Memory button */}
+        <button
+          onClick={() => setMemoryOpen((v) => !v)}
+          className={`p-1 rounded transition-colors ${memoryOpen ? 'bg-cyan-500/10 text-cyan-500' : 'hover:bg-[var(--color-accent)] text-[var(--color-muted-foreground)]'}`}
+          title="Agent Memory"
+        >
+          <Brain className="w-4 h-4" />
+        </button>
+
         {/* Mode selector: Chat / Plan / Agent */}
         <ModeSelector mode={mode} onChange={setMode} />
 
@@ -100,6 +111,9 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
 
       {/* Context panel (slides open below header) */}
       <ContextPanel open={contextOpen} onClose={() => setContextOpen(false)} />
+
+      {/* Memory panel */}
+      <MemoryPanel open={memoryOpen} onClose={() => setMemoryOpen(false)} />
 
       <MessageList />
       <ChatInput mode={mode} />

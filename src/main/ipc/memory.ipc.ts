@@ -40,4 +40,10 @@ export function registerMemoryIpc(): void {
   }) => {
     memoryService.clearMemory(workspacePath, agentName)
   })
+
+  ipcMain.handle(IPC.MEMORY_EXPORT_MD, (_e, { workspacePath, agentName }: {
+    workspacePath: string; agentName: string
+  }) => {
+    return memoryService.exportMemoryAsMarkdown(workspacePath, agentName)
+  })
 }

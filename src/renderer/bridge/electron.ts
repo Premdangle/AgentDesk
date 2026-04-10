@@ -141,6 +141,22 @@ export const bridge = {
       invoke<string | null>(IPC.EXPORT_CONTEXT_BUNDLE, { workspacePath, agentName, includeFiles }),
   },
 
+  training: {
+    append: (workspacePath: string, agentName: string, systemPrompt: string, userMessage: string, assistantMessage: string) =>
+      invoke<void>(IPC.TRAINING_APPEND, { workspacePath, agentName, systemPrompt, userMessage, assistantMessage }),
+    stats: (workspacePath: string) =>
+      invoke<{ files: string[]; totalExamples: number; totalSizeBytes: number }>(IPC.TRAINING_STATS, { workspacePath }),
+    clear: (workspacePath: string) => invoke<void>(IPC.TRAINING_CLEAR, { workspacePath }),
+    enabled: (workspacePath: string) => invoke<boolean>(IPC.TRAINING_ENABLED, { workspacePath }),
+  },
+
+  rag: {
+    getPort: () => invoke<number | null>(IPC.RAG_GET_PORT),
+    start: (workspacePath: string, port?: number) => invoke<number>(IPC.RAG_START, { workspacePath, port }),
+    stop: () => invoke<void>(IPC.RAG_STOP),
+    status: () => invoke<{ running: boolean; port: number | null; baseUrl: string | null }>(IPC.RAG_STATUS),
+  },
+
   sync: {
     connect: (config: { serverUrl: string; workspaceId: string; userId: string; token?: string }) =>
       invoke<void>(IPC.SYNC_CONNECT, config),
@@ -280,6 +296,8 @@ export const bridge = {
       invoke<string>(IPC.MEMORY_BUILD_CONTEXT, { workspacePath, agentName }),
     clear: (workspacePath: string, agentName: string) =>
       invoke<void>(IPC.MEMORY_CLEAR, { workspacePath, agentName }),
+    exportMd: (workspacePath: string, agentName: string) =>
+      invoke<string>(IPC.MEMORY_EXPORT_MD, { workspacePath, agentName }),
   },
 
   tasks: {

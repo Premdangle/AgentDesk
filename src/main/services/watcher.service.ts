@@ -111,6 +111,13 @@ export function startWatcher(workspacePath: string, win: BrowserWindow): void {
 
     // Evaluate trigger rules
     evaluateTriggers(relPath, eventType)
+
+    // Forward to RAG backend for incremental indexing
+    import('./ragBackend.service').then((rag) => {
+      if (rag.isRunning()) {
+        rag.notifyFileChanged(relPath, eventType).catch(() => {})
+      }
+    }).catch(() => {})
   }
 
   watcher

@@ -6,10 +6,11 @@ import { Eye, EyeOff, ExternalLink } from 'lucide-react'
 import { PROVIDERS } from '../../constants/providers'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
-import { VectorDbSettings } from './VectorDbSettings'
+import { RagSettings } from './RagSettings'
 import type { ProviderId } from '../../types/provider'
+import { bridge } from '../../bridge/electron'
 
-type Tab = 'keys' | 'vectordb' | 'appearance'
+type Tab = 'keys' | 'rag' | 'appearance'
 
 interface Props {
   open: boolean
@@ -20,6 +21,30 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
   const { workspace } = useWorkspaceStore()
   const { apiKeyStatus, setApiKey, getDecryptedKey, theme, setTheme } = useSettingsStore()
   const [tab, setTab] = useState<Tab>('keys')
+  const [trainingEnabled, setTrainingEnabled] = useState(false)
+  const [trainingStats, setTrainingStats] = useState<{ totalExamples: number; totalSizeBytes: number } | null>(null)
+
+  // Load training state
+  useState(() => {
+    if (workspace) {
+      bridge.training.enabled(workspace.path).then(setTrainingEnabled).catch(() => {})
+      bridge.training.stats(workspace.path).then(setTrainingStats).catch(() => {})
+    }
+  })
+
+  async function toggleTraining() {
+    if (!workspace) return
+    const newVal = !trainingEnabled
+    await bridge.config.setSetting(workspace.path, 'trainingEnabled', newVal)
+    setTrainingEnabled(newVal)
+  }
+
+  async function clearTraining() {
+    if (!workspace) return
+    if (!confirm('Clear all training data? This cannot be undone.')) return
+    await bridge.training.clear(workspace.path)
+    setTrainingStats({ totalExamples: 0, totalSizeBytes: 0 })
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -30,7 +55,7 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
 
         {/* Tabs */}
         <div className="flex gap-1 border-b border-[var(--color-border)] -mx-6 px-6 pb-0">
-          {(['keys', 'vectordb', 'appearance'] as Tab[]).map((t) => (
+          {(['keys', 'rag', 'appearance'] as Tab[]).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -40,7 +65,7 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                   : 'border-transparent text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]'
               }`}
             >
-              {t === 'keys' ? 'API Keys' : t === 'vectordb' ? 'Vector DB' : 'Appearance'}
+              {t === 'keys' ? 'API Keys' : t === 'rag' ? 'RAG Engine' : 'Appearance'}
             </button>
           ))}
         </div>
@@ -68,29 +93,61 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
           </section>
           )}
 
-          {/* Vector DB tab */}
-          {tab === 'vectordb' && (
+          {/* RAG Engine tab */}
+          {tab === 'rag' && (
             <section>
-              <VectorDbSettings />
+              <RagSettings />
             </section>
           )}
 
           {/* Appearance tab */}
           {tab === 'appearance' && workspace && (
-            <section>
-              <p className="text-sm font-medium mb-3">Theme</p>
-              <div className="flex gap-2">
-                {(['light', 'dark', 'system'] as const).map((t) => (
-                  <Button
-                    key={t}
-                    size="sm"
-                    variant={theme === t ? 'default' : 'outline'}
-                    onClick={() => setTheme(workspace.path, t)}
-                    className="capitalize"
+            <section className="space-y-6">
+              <div>
+                <p className="text-sm font-medium mb-3">Theme</p>
+                <div className="flex gap-2">
+                  {(['light', 'dark', 'system'] as const).map((t) => (
+                    <Button
+                      key={t}
+                      size="sm"
+                      variant={theme === t ? 'default' : 'outline'}
+                      onClick={() => setTheme(workspace.path, t)}
+                      className="capitalize"
+                    >
+                      {t}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Training data collection */}
+              <div className="border-t border-[var(--color-border)] pt-4">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <p className="text-sm font-medium">Training Data Collection</p>
+                    <p className="text-xs text-[var(--color-muted-foreground)]">Save chat exchanges as JSONL for fine-tuning</p>
+                  </div>
+                  <button
+                    onClick={toggleTraining}
+                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                      trainingEnabled ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-muted)]'
+                    }`}
                   >
-                    {t}
-                  </Button>
-                ))}
+                    <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-lg transform transition-transform ${
+                      trainingEnabled ? 'translate-x-4' : 'translate-x-0'
+                    }`} />
+                  </button>
+                </div>
+                {trainingEnabled && trainingStats && (
+                  <div className="rounded-md bg-[var(--color-muted)]/30 p-3 text-xs space-y-1">
+                    <p><span className="font-medium">{trainingStats.totalExamples}</span> training examples collected</p>
+                    <p><span className="font-medium">{(trainingStats.totalSizeBytes / 1024).toFixed(1)} KB</span> total size</p>
+                    <p className="text-[var(--color-muted-foreground)]">Saved to .agentdesk/training/ in OpenAI fine-tuning JSONL format</p>
+                    <div className="flex gap-2 mt-2">
+                      <Button size="sm" variant="outline" className="text-xs h-7" onClick={clearTraining}>Clear Training Data</Button>
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
           )}

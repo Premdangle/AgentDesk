@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { TitleBar } from './TitleBar'
 import { Sidebar, type SidebarPanel } from '../sidebar/Sidebar'
-import { FileBrowser } from '../files/FileBrowser'
 import { FileEditor } from '../files/FileEditor'
 import { ChatWindow } from '../chat/ChatWindow'
 import { SearchPanel } from '../search/SearchPanel'
@@ -22,7 +21,6 @@ const PANEL_COMPONENTS: Record<string, React.FC> = {
 export function AppLayout() {
   const { workspace } = useWorkspaceStore()
   const { selectedFile } = useFileStore()
-  const [showFiles, setShowFiles] = useState(true)
   const [activePanel, setActivePanel] = useState<SidebarPanel>(null)
 
   useFileWatcher(workspace?.path ?? null)
@@ -34,41 +32,34 @@ export function AppLayout() {
     <div className="flex flex-col h-screen bg-[var(--color-background)]">
       <TitleBar />
       <div className="flex flex-1 overflow-hidden">
-        {/* Left: Agent sidebar */}
+        {/* Left: Sidebar with agents + file tree */}
         <Sidebar activePanel={activePanel} onPanelChange={setActivePanel} />
 
-        {/* Full-screen panel (Admin Dashboard) — replaces everything */}
+        {/* Full-screen panel (Admin Dashboard) */}
         {isFullScreenPanel && PanelComponent && (
           <div className="flex-1 overflow-hidden">
             <PanelComponent />
           </div>
         )}
 
-        {/* Side panel (Search / Tasks / Instructions) — next to chat */}
+        {/* Side panel (Search / Tasks / Instructions) */}
         {!isFullScreenPanel && PanelComponent && (
           <div className="w-72 shrink-0 border-r border-[var(--color-border)] overflow-hidden">
             <PanelComponent />
           </div>
         )}
 
-        {/* File browser (collapsible) — hidden when a feature panel is open */}
-        {!isFullScreenPanel && showFiles && !PanelComponent && (
-          <div className="w-52 shrink-0 border-r border-[var(--color-border)] overflow-hidden">
-            <FileBrowser onToggle={() => setShowFiles(false)} />
-          </div>
-        )}
-
-        {/* File editor — shown when a file is selected, takes up half the main area */}
-        {!isFullScreenPanel && selectedFile && !PanelComponent && (
-          <div className="w-[42%] shrink-0 overflow-hidden">
+        {/* Code editor — shown when a file is selected */}
+        {!isFullScreenPanel && selectedFile && (
+          <div className="flex-1 overflow-hidden">
             <FileEditor />
           </div>
         )}
 
-        {/* Chat — always visible except in full-screen panel mode */}
+        {/* Chat — always visible, shares space with editor */}
         {!isFullScreenPanel && (
-          <div className="flex-1 overflow-hidden min-w-[280px]">
-            <ChatWindow onToggleFiles={() => setShowFiles((v) => !v)} showFiles={showFiles} />
+          <div className={selectedFile ? 'w-[40%] shrink-0 overflow-hidden min-w-[300px]' : 'flex-1 overflow-hidden min-w-[280px]'}>
+            <ChatWindow onToggleFiles={() => {}} showFiles={false} />
           </div>
         )}
       </div>

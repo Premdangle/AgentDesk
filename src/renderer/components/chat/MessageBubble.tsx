@@ -3,9 +3,23 @@ import { MessageContent } from './MessageContent'
 import { ToolCallDisplay } from './ToolCallDisplay'
 import { PlanDisplay } from './PlanDisplay'
 import type { AgentMessage } from '../../types/agent'
+import type { Plan } from '../../types/modes'
 import { useModeStore, parsePlanFromText } from '../../stores/modeStore'
+import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useStreamingChat } from '../../hooks/useStreamingChat'
 import { useFileStore } from '../../stores/fileStore'
+import { bridge } from '../../bridge/electron'
+
+function planToMarkdown(plan: Plan): string {
+  const lines: string[] = [`# ${plan.title}`, '', `> Generated: ${new Date(plan.createdAt).toLocaleString()}`, '']
+  for (const step of plan.steps) {
+    const checkbox = step.status === 'done' ? '[x]' : step.status === 'rejected' ? '[-]' : step.status === 'skipped' ? '[~]' : '[ ]'
+    const title = step.description ? `${step.title}: ${step.description}` : step.title
+    lines.push(`- ${checkbox} ${title}`)
+  }
+  lines.push('', '---', '', `**Status:** ${plan.status}`)
+  return lines.join('\n')
+}
 
 interface Props {
   message: AgentMessage
@@ -15,14 +29,25 @@ interface Props {
 
 export const MessageBubble = memo(function MessageBubble({ message, agentColor, agentInitial }: Props) {
   const { mode, activePlan, setPlan } = useModeStore()
+  const workspace = useWorkspaceStore((s) => s.workspace)
 
-  // Auto-parse plan from assistant messages in Plan mode
+  // Auto-parse plan from assistant messages in Plan mode + auto-save as .md
   useEffect(() => {
     if (mode !== 'plan' || message.role !== 'assistant' || message.isStreaming) return
     if (activePlan?.messageId === message.id) return // already parsed
     const plan = parsePlanFromText(message.content, message.id)
-    if (plan) setPlan(plan)
-  }, [mode, message.id, message.role, message.isStreaming, message.content, activePlan?.messageId, setPlan])
+    if (plan) {
+      setPlan(plan)
+      // Auto-save plan as markdown file in workspace
+      if (workspace) {
+        const slug = plan.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'plan'
+        const date = new Date().toISOString().slice(0, 10)
+        const fileName = `${slug}-${date}.md`
+        const md = planToMarkdown(plan)
+        bridge.files.write(workspace.path, fileName, md).catch(() => {})
+      }
+    }
+  }, [mode, message.id, message.role, message.isStreaming, message.content, activePlan?.messageId, setPlan, workspace])
 
   if (message.role === 'user') {
     return (

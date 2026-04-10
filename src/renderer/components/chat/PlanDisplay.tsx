@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Check, X, Circle, Play, RotateCcw, CheckCircle2, Loader2, SkipForward, ClipboardList } from 'lucide-react'
+import { Check, X, Circle, Play, RotateCcw, CheckCircle2, Loader2, SkipForward, ClipboardList, FileDown } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { useModeStore } from '../../stores/modeStore'
+import { useWorkspaceStore } from '../../stores/workspaceStore'
+import { bridge } from '../../bridge/electron'
 import type { Plan, PlanStep } from '../../types/modes'
 
 interface Props {
@@ -11,13 +13,39 @@ interface Props {
   isExecuting: boolean
 }
 
+function planToMarkdown(plan: Plan): string {
+  const lines: string[] = [`# ${plan.title}`, '', `> Generated: ${new Date(plan.createdAt).toLocaleString()}`, '']
+  for (const step of plan.steps) {
+    const checkbox = step.status === 'done' ? '[x]' : step.status === 'rejected' ? '[-]' : step.status === 'skipped' ? '[~]' : '[ ]'
+    const title = step.description ? `${step.title}: ${step.description}` : step.title
+    lines.push(`- ${checkbox} ${title}`)
+  }
+  lines.push('')
+  const done = plan.steps.filter((s) => s.status === 'done').length
+  const total = plan.steps.length
+  lines.push(`---`, ``, `**Status:** ${plan.status} (${done}/${total} completed)`)
+  return lines.join('\n')
+}
+
 export function PlanDisplay({ plan, onExecute, isExecuting }: Props) {
   const { updateStep, approveAll } = useModeStore()
+  const { workspace } = useWorkspaceStore()
+  const [saved, setSaved] = useState(false)
 
   const pendingCount = plan.steps.filter((s) => s.status === 'pending').length
   const approvedCount = plan.steps.filter((s) => s.status === 'approved').length
   const doneCount = plan.steps.filter((s) => s.status === 'done').length
   const total = plan.steps.length
+
+  async function handleSavePlan() {
+    if (!workspace) return
+    const slug = plan.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'plan'
+    const fileName = `${slug}-${new Date().toISOString().slice(0, 10)}.md`
+    const md = planToMarkdown(plan)
+    await bridge.files.write(workspace.path, fileName, md)
+    setSaved(true)
+    setTimeout(() => setSaved(false), 3000)
+  }
 
   return (
     <div className="my-3 rounded-lg border border-[var(--color-border)] overflow-hidden">
@@ -62,6 +90,9 @@ export function PlanDisplay({ plan, onExecute, isExecuting }: Props) {
               <CheckCircle2 className="w-3 h-3" /> Approve All
             </Button>
           )}
+          <Button size="sm" variant="outline" className="text-xs gap-1" onClick={handleSavePlan}>
+            <FileDown className="w-3 h-3" /> {saved ? 'Saved!' : 'Save as MD'}
+          </Button>
           <Button
             size="sm"
             className="text-xs gap-1 ml-auto"
@@ -76,8 +107,12 @@ export function PlanDisplay({ plan, onExecute, isExecuting }: Props) {
       )}
 
       {plan.status === 'completed' && (
-        <div className="flex items-center gap-2 px-4 py-2 bg-green-500/10 text-green-600 text-xs font-medium">
-          <CheckCircle2 className="w-3.5 h-3.5" /> Plan completed
+        <div className="flex items-center gap-2 px-4 py-2 bg-green-500/10 border-t border-[var(--color-border)]">
+          <CheckCircle2 className="w-3.5 h-3.5 text-green-600" />
+          <span className="text-xs font-medium text-green-600 flex-1">Plan completed</span>
+          <Button size="sm" variant="ghost" className="text-xs gap-1 h-6 text-green-600" onClick={handleSavePlan}>
+            <FileDown className="w-3 h-3" /> {saved ? 'Saved!' : 'Save as MD'}
+          </Button>
         </div>
       )}
     </div>
