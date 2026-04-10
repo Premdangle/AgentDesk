@@ -416,7 +416,8 @@ export function useStreamingChat() {
 
     try {
       if (useTools) {
-        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, fullContent, assistantId, updateMessage, memoryContext, contextText, pinned.text, rag.text)
+        // Agent mode: pass raw content — context is injected into the system prompt by runAgentLoop
+        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, memoryContext, contextText, pinned.text, rag.text)
       } else {
         await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext, contextText, pinned.text, rag.text, reasonMode)
       }

@@ -28,6 +28,7 @@ Build is managed by `electron-vite` with three Vite configs in `electron.vite.co
 ## IPC Channel Contract
 
 `src/shared/ipc-channels.ts` is the single source of truth for all IPC channel names (~75 channels). Both main and renderer import from here. When adding a new IPC channel:
+
 1. Add constant to the `IPC` object in `src/shared/ipc-channels.ts`
 2. Create handler in `src/main/ipc/{domain}.ipc.ts`
 3. Register in `src/main/ipc/index.ts` via `registerAllIpc()`
@@ -89,6 +90,7 @@ Defined in `src/renderer/services/agentTools.ts`. Tools marked `requiresPermissi
 ## Context Budget System
 
 `src/renderer/services/contextBudget.ts` replaces old hard-coded `slice(-40)` history truncation. Given a model's `contextWindow` (from provider registry), allocates tokens across:
+
 - System prompt (8%), Memory (10%), Context files (15%), Pinned files (12%), RAG (10%), History (45%), Reply reserve (10%)
 
 Uses chars/4 approximation. `applyBudget()` returns trimmed versions of all context components.
@@ -96,6 +98,7 @@ Uses chars/4 approximation. `applyBudget()` returns trimmed versions of all cont
 ## Context Injection Pipeline
 
 Resolved in parallel via `Promise.all` in `useStreamingChat.ts`:
+
 1. **Project instructions**: `.agentdesk/instructions.md` (high priority, injected as `<project_instructions>`)
 2. **Global context**: `.agentdesk/context/*` (applies to all agents)
 3. **Per-agent context**: `.agentdesk/agents/{name}-context/*`
@@ -108,6 +111,7 @@ After each conversation, memory summary is updated in the background.
 ## Persistent Memory System
 
 `src/main/services/memory.service.ts` stores per-agent memory in `.agentdesk/agents/{name}-memory.json`:
+
 - **Entries**: facts, summaries, preferences, instructions -- each with access tracking (lastAccessedAt, accessCount)
 - **Conversation summary**: rolling summary updated after each exchange
 - **Context builder**: Priority-based (explicit > recent > frequent), capped at 8KB
@@ -171,6 +175,7 @@ Twelve Zustand stores in `src/renderer/stores/`: workspace, agent, chat, file, s
 
 ## Key Constraints & Gotchas
 
+- **TypeScript 6 deprecations**: `tsconfig.node.json` uses `moduleResolution: "node"` and `baseUrl` which are deprecated in TS 6.0 but required by electron-vite's CJS bundling. Silenced via `"ignoreDeprecations": "6.0"`.
 - **chokidar v3 only** -- v4 is ESM-only and breaks electron-vite's CJS main process bundling
 - **Path traversal guard**: Every file op goes through `safePath()` in `file.service.ts`
 - **Atomic writes**: Agent history and memory use `.tmp` -> rename pattern
@@ -184,7 +189,7 @@ Twelve Zustand stores in `src/renderer/stores/`: workspace, agent, chat, file, s
 
 ## Workspace Data Layout
 
-```
+```text
 .agentdesk/
   config.json               # settings + encrypted API keys + security policies
   instructions.md           # project-wide instructions (injected into every conversation)

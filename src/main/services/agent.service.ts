@@ -45,10 +45,13 @@ export function listAgents(workspacePath: string): AgentConfig[] {
   const dir = agentsDir(workspacePath)
   if (!fs.existsSync(dir)) return []
   return fs.readdirSync(dir)
-    .filter((f) => f.endsWith('.json'))
+    .filter((f) => f.endsWith('.json') && !f.endsWith('-memory.json'))
     .map((f) => {
       try {
-        return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf-8')) as AgentConfig
+        const config = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf-8')) as AgentConfig
+        // Guard: skip files without a valid name (corrupted or non-agent JSON)
+        if (!config.name || !config.displayName) return null
+        return config
       } catch { return null }
     })
     .filter(Boolean) as AgentConfig[]
@@ -73,7 +76,9 @@ export function createAgent(
 }
 
 export function updateAgent(workspacePath: string, name: string, patch: Partial<AgentConfig>): AgentConfig {
+  if (!name) throw new Error('Agent name is required for update')
   const filePath = agentFile(workspacePath, name)
+  if (!fs.existsSync(filePath)) throw new Error(`Agent not found: ${name}`)
   const existing = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as AgentConfig
   const updated = { ...existing, ...patch, name, updatedAt: Date.now() }
   fs.writeFileSync(filePath, JSON.stringify(updated, null, 2), 'utf-8')
