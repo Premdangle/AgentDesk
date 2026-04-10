@@ -6,6 +6,16 @@ directories:
 files:
   - out/**/*
   - package.json
+extraResources:
+  - from: backend/
+    to: backend/
+    filter:
+      - "**/*"
+      - "!.venv/**"
+      - "!__pycache__/**"
+      - "!**/__pycache__/**"
+      - "!*.pyc"
+      - "!*.egg-info/**"
 mac:
   category: public.app-category.developer-tools
   icon: resources/icon.icns
