@@ -9,6 +9,7 @@ import { registerConfigIpc } from './config.ipc'
 import { registerTerminalIpc } from './terminal.ipc'
 import { registerExportIpc } from './export.ipc'
 import { registerContextIpc } from './context.ipc'
+import { registerMemoryIpc } from './memory.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -21,4 +22,5 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerTerminalIpc()
   registerExportIpc(win)
   registerContextIpc(win)
+  registerMemoryIpc()
 }

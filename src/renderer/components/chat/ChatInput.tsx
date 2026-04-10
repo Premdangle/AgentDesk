@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, type KeyboardEvent } from 'react'
-import { Send, Square, X, Database, ClipboardList, Wrench } from 'lucide-react'
+import { Send, Square, X, Database, ClipboardList, Wrench, Brain } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useChatStore } from '../../stores/chatStore'
 import { useFileStore } from '../../stores/fileStore'
@@ -23,7 +23,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
     if (!text || isStreaming) return
     setValue('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
-    await sendMessage(text, pinnedFiles, ragActive, mode === 'agent', mode === 'plan')
+    await sendMessage(text, pinnedFiles, ragActive, mode === 'agent', mode === 'plan', mode === 'reason')
   }, [value, isStreaming, sendMessage, pinnedFiles, ragActive, mode])
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -62,6 +62,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
           placeholder={
             mode === 'plan' ? 'Describe what you want to plan...'
             : mode === 'agent' ? 'Tell the agent what to do...'
+            : mode === 'reason' ? 'Ask a question for deep analysis...'
             : 'Message agent...'
           }
           rows={1}
@@ -99,6 +100,12 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
 
       {/* Status hints */}
       <div className="flex items-center gap-3 mt-1.5">
+        {mode === 'reason' && (
+          <p className="text-xs text-cyan-500 flex items-center gap-1">
+            <Brain className="w-3 h-3" />
+            Reason mode — AI will think step-by-step before answering
+          </p>
+        )}
         {mode === 'plan' && (
           <p className="text-xs text-violet-500 flex items-center gap-1">
             <ClipboardList className="w-3 h-3" />

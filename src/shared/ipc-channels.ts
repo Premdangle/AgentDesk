@@ -69,6 +69,14 @@ export const IPC = {
   EXPORT_TRAINING_JSONL: 'export:trainingJsonl',
   EXPORT_CONTEXT_BUNDLE: 'export:contextBundle',
 
+  // Memory
+  MEMORY_GET: 'memory:get',
+  MEMORY_ADD_ENTRY: 'memory:addEntry',
+  MEMORY_REMOVE_ENTRY: 'memory:removeEntry',
+  MEMORY_UPDATE_SUMMARY: 'memory:updateSummary',
+  MEMORY_BUILD_CONTEXT: 'memory:buildContext',
+  MEMORY_CLEAR: 'memory:clear',
+
   // Push events (main → renderer)
   FILE_CHANGED: 'file:changed',
   INDEX_UPDATED: 'index:updated',

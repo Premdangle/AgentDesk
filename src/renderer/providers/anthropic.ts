@@ -15,15 +15,49 @@ const anthropicAdapter: ProviderAdapter = {
       options.messages.find((m) => m.role === 'system')?.content ??
       undefined
 
-    const stream = client.messages.stream({
+    // Build request params — add extended thinking if enabled
+    const params: Record<string, unknown> = {
       model: options.model,
-      max_tokens: options.maxTokens ?? 4096,
+      max_tokens: options.extendedThinking ? 16000 : (options.maxTokens ?? 4096),
       system: systemMsg,
       messages,
-    })
+    }
 
+    if (options.extendedThinking) {
+      params.thinking = { type: 'enabled', budget_tokens: 10000 }
+    }
+
+    const stream = client.messages.stream(params as Parameters<typeof client.messages.stream>[0])
+
+    let inThinkingBlock = false
     for await (const event of stream) {
       if (options.signal?.aborted) break
+
+      // Handle thinking block start/end
+      if (event.type === 'content_block_start') {
+        const block = (event as Record<string, unknown>).content_block as Record<string, unknown> | undefined
+        if (block?.type === 'thinking') {
+          inThinkingBlock = true
+          yield '<thinking>\n'
+          continue
+        }
+      }
+      if (event.type === 'content_block_stop' && inThinkingBlock) {
+        inThinkingBlock = false
+        yield '\n</thinking>\n\n'
+        continue
+      }
+
+      // Handle thinking deltas
+      if (
+        event.type === 'content_block_delta' &&
+        (event.delta as Record<string, unknown>).type === 'thinking_delta'
+      ) {
+        yield (event.delta as Record<string, string>).thinking ?? ''
+        continue
+      }
+
+      // Normal text deltas
       if (
         event.type === 'content_block_delta' &&
         event.delta.type === 'text_delta'

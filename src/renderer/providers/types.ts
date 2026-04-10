@@ -13,6 +13,7 @@ export interface StreamOptions {
   temperature?: number
   systemPrompt?: string
   signal?: AbortSignal
+  extendedThinking?: boolean
 }
 
 export interface ProviderAdapter {

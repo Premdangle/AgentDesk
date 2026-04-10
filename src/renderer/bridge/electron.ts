@@ -141,6 +141,25 @@ export const bridge = {
       invoke<string | null>(IPC.EXPORT_CONTEXT_BUNDLE, { workspacePath, agentName, includeFiles }),
   },
 
+  memory: {
+    get: (workspacePath: string, agentName: string) =>
+      invoke<{ version: number; agentName: string; entries: Array<{ id: string; content: string; type: string; createdAt: number; lastAccessedAt: number; accessCount: number; source: string }>; conversationSummary: string; lastUpdatedAt: number }>(
+        IPC.MEMORY_GET, { workspacePath, agentName }
+      ),
+    addEntry: (workspacePath: string, agentName: string, content: string, type: 'fact' | 'summary' | 'preference' | 'instruction', source?: 'auto' | 'explicit') =>
+      invoke<{ id: string; content: string; type: string; createdAt: number }>(
+        IPC.MEMORY_ADD_ENTRY, { workspacePath, agentName, content, type, source }
+      ),
+    removeEntry: (workspacePath: string, agentName: string, entryId: string) =>
+      invoke<void>(IPC.MEMORY_REMOVE_ENTRY, { workspacePath, agentName, entryId }),
+    updateSummary: (workspacePath: string, agentName: string, summary: string) =>
+      invoke<void>(IPC.MEMORY_UPDATE_SUMMARY, { workspacePath, agentName, summary }),
+    buildContext: (workspacePath: string, agentName: string) =>
+      invoke<string>(IPC.MEMORY_BUILD_CONTEXT, { workspacePath, agentName }),
+    clear: (workspacePath: string, agentName: string) =>
+      invoke<void>(IPC.MEMORY_CLEAR, { workspacePath, agentName }),
+  },
+
   on: {
     fileChanged: (listener: (payload: { workspacePath: string; relPath: string; eventType: string }) => void) =>
       window.electron.on(IPC.FILE_CHANGED, listener as (...args: unknown[]) => void),

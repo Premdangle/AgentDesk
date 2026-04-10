@@ -10,12 +10,23 @@ import { bridge } from '../bridge/electron'
 import { getAdapter } from '../providers/registry'
 import { callWithTools } from '../services/toolCaller'
 import { executeTool, needsPermission } from '../services/agentTools'
+import { applyBudget } from '../services/contextBudget'
 import type { ToolCallMessage } from '../services/toolCaller'
 import type { ProviderId } from '../types/provider'
 import type { AgentMessage, AgentConfig, ToolCallRecord } from '../types/agent'
 import type { SearchResult } from '../services/vectordb/types'
 
 const MAX_TOOL_ROUNDS = 15
+
+const REASON_SYSTEM_PROMPT = `
+
+Think through this step-by-step. Before giving your answer:
+1. Break the problem into parts
+2. Analyze each part carefully
+3. Consider edge cases and alternatives
+4. Synthesize your reasoning into a clear conclusion
+
+Wrap your detailed reasoning process in <thinking> tags, then provide your final answer outside those tags.`
 
 const PLAN_SYSTEM_PROMPT = `
 
@@ -37,6 +48,12 @@ Rules:
 - After the checklist, briefly explain the overall approach`
 
 // ── Standalone functions (no hook deps, easy to test) ────────────────────────
+
+async function resolveMemory(workspacePath: string, agentName: string): Promise<string> {
+  try {
+    return await bridge.memory.buildContext(workspacePath, agentName)
+  } catch { return '' }
+}
 
 async function resolveContext(workspacePath: string, agentName: string): Promise<string> {
   try {
@@ -92,27 +109,51 @@ async function runStreamingChat(
   assistantId: string,
   abortController: AbortController,
   ragResults: SearchResult[],
-  updateMessage: (id: string, patch: Partial<AgentMessage>) => void
+  updateMessage: (id: string, patch: Partial<AgentMessage>) => void,
+  memoryContext: string = '',
+  contextText: string = '',
+  pinnedText: string = '',
+  ragText: string = '',
+  extendedThinking: boolean = false,
 ) {
   const adapter = getAdapter(providerId)
-  const history = useChatStore.getState().messages
+  const rawHistory = useChatStore.getState().messages
     .filter((m) => !m.isStreaming && m.id !== assistantId)
-    .slice(-40)
     .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
 
-  if (history.length > 0 && history[history.length - 1].role === 'user') {
-    history[history.length - 1] = { role: 'user', content: fullContent }
+  if (rawHistory.length > 0 && rawHistory[rawHistory.length - 1].role === 'user') {
+    rawHistory[rawHistory.length - 1] = { role: 'user', content: fullContent }
   } else {
-    history.push({ role: 'user', content: fullContent })
+    rawHistory.push({ role: 'user', content: fullContent })
   }
+
+  // Apply context budget
+  const budgeted = applyBudget({
+    providerId,
+    modelId: agent.modelId,
+    systemPrompt: agent.systemPrompt,
+    memoryContext,
+    contextText,
+    pinnedFilesText: pinnedText,
+    ragText,
+    history: rawHistory,
+  })
+
+  // Build final system prompt with memory injected
+  const finalSystemPrompt = budgeted.systemPrompt
+    + budgeted.memoryContext
+    + budgeted.contextText
+    + budgeted.pinnedFilesText
+    + budgeted.ragText
 
   let accumulated = ''
   for await (const chunk of adapter.streamChat({
-    messages: history,
+    messages: budgeted.trimmedHistory,
     model: agent.modelId,
     apiKey,
-    systemPrompt: agent.systemPrompt,
+    systemPrompt: finalSystemPrompt,
     signal: abortController.signal,
+    extendedThinking,
   })) {
     accumulated += chunk
     updateMessage(assistantId, { content: accumulated })
@@ -131,7 +172,11 @@ async function runAgentLoop(
   agent: AgentConfig,
   fullContent: string,
   assistantId: string,
-  updateMessage: (id: string, patch: Partial<AgentMessage>) => void
+  updateMessage: (id: string, patch: Partial<AgentMessage>) => void,
+  memoryContext: string = '',
+  contextText: string = '',
+  pinnedText: string = '',
+  ragText: string = '',
 ) {
   const allToolCalls: ToolCallRecord[] = []
   const toolSystemPrompt = agent.systemPrompt + `
@@ -149,10 +194,25 @@ IMPORTANT RULES:
 2. For small changes to existing files, prefer edit_file over write_file — it's safer and faster.
 3. Always read_file first before editing to see the current content.
 4. Explain what you're doing before each tool call.`
+    + memoryContext + contextText + pinnedText + ragText
 
-  const convo: ToolCallMessage[] = useChatStore.getState().messages
+  // Use budget allocator to trim history
+  const rawHistory = useChatStore.getState().messages
     .filter((m) => !m.isStreaming && m.id !== assistantId)
-    .slice(-20)
+    .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+
+  const budgeted = applyBudget({
+    providerId,
+    modelId: agent.modelId,
+    systemPrompt: toolSystemPrompt,
+    memoryContext: '',   // already appended to toolSystemPrompt
+    contextText: '',
+    pinnedFilesText: '',
+    ragText: '',
+    history: rawHistory,
+  })
+
+  const convo: ToolCallMessage[] = budgeted.trimmedHistory
     .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
 
   if (convo.length > 0 && convo[convo.length - 1].role === 'user') {
@@ -236,6 +296,24 @@ IMPORTANT RULES:
   })
 }
 
+// ── Memory update (background, after conversation) ──────────────────────────
+
+async function updateMemoryAfterConversation(workspacePath: string, agentName: string): Promise<void> {
+  const messages = useChatStore.getState().messages
+  if (messages.length < 4) return // need at least 2 exchanges to summarize
+
+  // Build a brief summary of the last few messages for the memory system
+  const recentMessages = messages.slice(-6)
+  const summaryParts = recentMessages
+    .filter((m) => !m.isStreaming)
+    .map((m) => `${m.role}: ${m.content.slice(0, 300)}`)
+    .join('\n')
+
+  if (summaryParts.length > 0) {
+    await bridge.memory.updateSummary(workspacePath, agentName, summaryParts)
+  }
+}
+
 // ── Hook (thin wrapper) ──────────────────────────────────────────────────────
 
 export function useStreamingChat() {
@@ -250,18 +328,20 @@ export function useStreamingChat() {
     pinnedFiles: string[] = [],
     useRag = false,
     useTools = false,
-    planMode = false
+    planMode = false,
+    reasonMode = false
   ) => {
     if (!workspace || !activeAgent) return
     const workspacePath = workspace.path
     const agentName = activeAgent.name
     const providerId = activeAgent.providerId as ProviderId
 
-    // Build full context in parallel
-    const [contextText, pinned, rag] = await Promise.all([
+    // Build full context in parallel (now includes memory)
+    const [contextText, pinned, rag, memoryContext] = await Promise.all([
       resolveContext(workspacePath, agentName),
       resolvePinnedFiles(workspacePath, pinnedFiles),
       useRag ? resolveRag(workspacePath, content, vectordb) : { text: '', results: [] as SearchResult[] },
+      resolveMemory(workspacePath, agentName),
     ])
 
     const fullContent = content + contextText + pinned.text + rag.text
@@ -283,17 +363,23 @@ export function useStreamingChat() {
     if (planMode) {
       agentConfig.systemPrompt += PLAN_SYSTEM_PROMPT
     }
+    if (reasonMode) {
+      agentConfig.systemPrompt += REASON_SYSTEM_PROMPT
+    }
 
     const abortController = new AbortController()
     setStreaming(true, abortController)
 
     try {
       if (useTools) {
-        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, fullContent, assistantId, updateMessage)
+        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, fullContent, assistantId, updateMessage, memoryContext, contextText, pinned.text, rag.text)
       } else {
-        await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage)
+        await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext, contextText, pinned.text, rag.text, reasonMode)
       }
       await persistAssistantMessage(workspacePath, agentName, assistantId)
+
+      // Background: update memory summary after conversation
+      updateMemoryAfterConversation(workspacePath, agentName).catch(() => {})
     } catch (err: unknown) {
       const currentContent = useChatStore.getState().messages.find((m) => m.id === assistantId)?.content ?? ''
       if (err instanceof Error && err.name === 'AbortError') {
