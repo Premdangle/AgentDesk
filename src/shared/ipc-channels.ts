@@ -84,6 +84,15 @@ export const IPC = {
   VERSION_REVERT: 'version:revert',
   VERSION_READ: 'version:read',
 
+  // Search
+  SEARCH_FULLTEXT: 'search:fulltext',
+  SEARCH_REGEX: 'search:regex',
+  SEARCH_REBUILD: 'search:rebuild',
+
+  // Instructions
+  INSTRUCTIONS_READ: 'instructions:read',
+  INSTRUCTIONS_WRITE: 'instructions:write',
+
   // Memory
   MEMORY_GET: 'memory:get',
   MEMORY_ADD_ENTRY: 'memory:addEntry',

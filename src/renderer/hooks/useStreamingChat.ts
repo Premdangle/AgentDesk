@@ -55,6 +55,14 @@ async function resolveMemory(workspacePath: string, agentName: string): Promise<
   } catch { return '' }
 }
 
+async function resolveInstructions(workspacePath: string): Promise<string> {
+  try {
+    const content = await bridge.instructions.read(workspacePath)
+    if (!content || content.trim().length === 0) return ''
+    return '\n\n<project_instructions>\n' + content.slice(0, 30000) + '\n</project_instructions>'
+  } catch { return '' }
+}
+
 async function resolveContext(workspacePath: string, agentName: string): Promise<string> {
   try {
     const [globalCtx, agentCtx] = await Promise.all([
@@ -371,15 +379,16 @@ export function useStreamingChat() {
     const agentName = activeAgent.name
     const providerId = activeAgent.providerId as ProviderId
 
-    // Build full context in parallel (now includes memory)
-    const [contextText, pinned, rag, memoryContext] = await Promise.all([
+    // Build full context in parallel (now includes memory + instructions)
+    const [contextText, pinned, rag, memoryContext, instructionsText] = await Promise.all([
       resolveContext(workspacePath, agentName),
       resolvePinnedFiles(workspacePath, pinnedFiles),
       useRag ? resolveRag(workspacePath, content, vectordb) : { text: '', results: [] as SearchResult[] },
       resolveMemory(workspacePath, agentName),
+      resolveInstructions(workspacePath),
     ])
 
-    const fullContent = content + contextText + pinned.text + rag.text
+    const fullContent = content + instructionsText + contextText + pinned.text + rag.text
 
     addUserMessage(workspacePath, agentName, content, pinned.attachments.length ? pinned.attachments : undefined)
     const assistantId = addAssistantPlaceholder()

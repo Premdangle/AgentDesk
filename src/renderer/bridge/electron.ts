@@ -141,6 +141,24 @@ export const bridge = {
       invoke<string | null>(IPC.EXPORT_CONTEXT_BUNDLE, { workspacePath, agentName, includeFiles }),
   },
 
+  search: {
+    fulltext: (workspacePath: string, query: string, maxResults?: number, fileGlob?: string) =>
+      invoke<Array<{ relPath: string; line: number; content: string; score: number }>>(
+        IPC.SEARCH_FULLTEXT, { workspacePath, query, maxResults, fileGlob }
+      ),
+    regex: (workspacePath: string, pattern: string, maxResults?: number, fileGlob?: string) =>
+      invoke<Array<{ relPath: string; line: number; content: string; score: number }>>(
+        IPC.SEARCH_REGEX, { workspacePath, pattern, maxResults, fileGlob }
+      ),
+    rebuild: (workspacePath: string) =>
+      invoke<{ version: number; builtAt: number; totalDocs: number }>(IPC.SEARCH_REBUILD, { workspacePath }),
+  },
+
+  instructions: {
+    read: (workspacePath: string) => invoke<string>(IPC.INSTRUCTIONS_READ, { workspacePath }),
+    write: (workspacePath: string, content: string) => invoke<void>(IPC.INSTRUCTIONS_WRITE, { workspacePath, content }),
+  },
+
   git: {
     isRepo: (workspacePath: string) => invoke<boolean>(IPC.GIT_IS_REPO, { workspacePath }),
     branch: (workspacePath: string) => invoke<string>(IPC.GIT_BRANCH, { workspacePath }),

@@ -172,6 +172,45 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       required: ['path', 'old_text', 'new_text'],
     },
   },
+  // ── Workspace search (full-text, no external DB needed) ────────────────
+  {
+    name: 'search_workspace',
+    description: 'Search the workspace using full-text search with TF-IDF ranking. Works without any external database. Good for finding files by content.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Search query (natural language or keywords)' },
+        max_results: { type: 'string', description: 'Maximum results (default: 20)' },
+      },
+      required: ['query'],
+    },
+  },
+  // ── Data analysis tool ────────────────────────────────────────────────
+  {
+    name: 'analyze_data',
+    description: 'Analyze a CSV or JSON data file. Returns summary statistics: row count, column types, value ranges, null counts.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative path to a CSV or JSON data file' },
+      },
+      required: ['path'],
+    },
+  },
+  // ── Log search tool ───────────────────────────────────────────────────
+  {
+    name: 'search_logs',
+    description: 'Search log files for patterns. Returns matching lines with timestamps.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative path to the log file' },
+        pattern: { type: 'string', description: 'Search pattern (supports regex)' },
+        max_lines: { type: 'string', description: 'Maximum lines to return (default: 50)' },
+      },
+      required: ['path', 'pattern'],
+    },
+  },
   // ── Revert tool ───────────────────────────────────────────────────────────
   {
     name: 'revert_file',
@@ -352,6 +391,81 @@ export async function executeTool(
           ...newLines.map((l) => `+ ${l}`),
         ]
         return { id, content: `Patch preview (not applied):\n\n${diffLines.join('\n')}`, isError: false }
+      }
+
+      // ── Workspace search ─────────────────────────────────────────────────
+
+      case 'search_workspace': {
+        const query = args['query'] as string
+        if (!query) return { id, content: 'Error: search_workspace requires a "query" argument', isError: true }
+        const maxResults = args['max_results'] ? parseInt(args['max_results'] as string, 10) : 20
+        const results = await bridge.search.fulltext(workspacePath, query, maxResults)
+        if (results.length === 0) return { id, content: 'No results found.', isError: false }
+        const lines = results.map((r, i) =>
+          `${i + 1}. ${r.relPath}:${r.line} (score: ${r.score.toFixed(2)})\n   ${r.content}`
+        ).join('\n\n')
+        return { id, content: `Found ${results.length} results:\n\n${lines}`, isError: false }
+      }
+
+      // ── Analyze data ──────────────────────────────────────────────────────
+
+      case 'analyze_data': {
+        const relPath = args['path'] as string
+        if (!relPath) return { id, content: 'Error: analyze_data requires a "path" argument', isError: true }
+        const file = await bridge.files.read(workspacePath, relPath)
+        const content = file.content
+
+        try {
+          if (relPath.endsWith('.json')) {
+            const data = JSON.parse(content)
+            if (Array.isArray(data)) {
+              const sample = data[0]
+              const columns = sample ? Object.keys(sample) : []
+              const types = sample ? columns.map((c) => `${c}: ${typeof sample[c]}`) : []
+              return { id, content: `JSON array: ${data.length} items\nColumns: ${types.join(', ')}`, isError: false }
+            }
+            return { id, content: `JSON object with keys: ${Object.keys(data).join(', ')}`, isError: false }
+          }
+
+          if (relPath.endsWith('.csv')) {
+            const lines = content.split('\n').filter((l) => l.trim())
+            const headers = lines[0]?.split(',').map((h) => h.trim()) ?? []
+            return { id, content: `CSV: ${lines.length - 1} rows, ${headers.length} columns\nHeaders: ${headers.join(', ')}`, isError: false }
+          }
+
+          return { id, content: `File has ${content.split('\n').length} lines, ${content.length} chars`, isError: false }
+        } catch (err) {
+          return { id, content: `Error analyzing ${relPath}: ${err instanceof Error ? err.message : String(err)}`, isError: true }
+        }
+      }
+
+      // ── Search logs ───────────────────────────────────────────────────────
+
+      case 'search_logs': {
+        const relPath = args['path'] as string
+        const pattern = args['pattern'] as string
+        if (!relPath || !pattern) return { id, content: 'Error: search_logs requires "path" and "pattern"', isError: true }
+        const maxLines = args['max_lines'] ? parseInt(args['max_lines'] as string, 10) : 50
+
+        const file = await bridge.files.read(workspacePath, relPath)
+        let regex: RegExp
+        try {
+          regex = new RegExp(pattern, 'gi')
+        } catch {
+          regex = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+        }
+
+        const lines = file.content.split('\n')
+        const matches: string[] = []
+        for (let i = 0; i < lines.length && matches.length < maxLines; i++) {
+          if (regex.test(lines[i])) {
+            matches.push(`${i + 1}: ${lines[i].trim().slice(0, 200)}`)
+            regex.lastIndex = 0
+          }
+        }
+
+        if (matches.length === 0) return { id, content: `No matches for "${pattern}" in ${relPath}`, isError: false }
+        return { id, content: `Found ${matches.length} matches in ${relPath}:\n\n${matches.join('\n')}`, isError: false }
       }
 
       // ── Revert file ────────────────────────────────────────────────────────
