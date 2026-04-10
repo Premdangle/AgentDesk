@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, Settings, FolderOpen } from 'lucide-react'
+import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3 } from 'lucide-react'
 import { Button } from '../ui/button'
 import { AgentItem } from './AgentItem'
 import { NewAgentDialog } from './NewAgentDialog'
@@ -10,15 +10,27 @@ import { useChatStore } from '../../stores/chatStore'
 import { useWorkspace } from '../../hooks/useWorkspace'
 import { bridge } from '../../bridge/electron'
 
-export function Sidebar() {
+export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'admin' | null
+
+interface Props {
+  activePanel?: SidebarPanel
+  onPanelChange?: (panel: SidebarPanel) => void
+}
+
+export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   const { agents, activeAgent, setActiveAgent, deleteAgent } = useAgentStore()
   const { workspace } = useWorkspaceStore()
   const { openWorkspace } = useWorkspace()
   const [newAgentOpen, setNewAgentOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
+  function togglePanel(panel: SidebarPanel) {
+    onPanelChange?.(activePanel === panel ? null : panel)
+  }
+
   async function handleSelectAgent(agent: typeof agents[0]) {
     if (!workspace) return
+    onPanelChange?.(null) // close any open panel (dashboard, search, etc.)
     setActiveAgent(agent)
     const messages = await bridge.agent.loadHistory(workspace.path, agent.name)
     useChatStore.setState({ messages })
@@ -62,24 +74,24 @@ export function Sidebar() {
       </div>
 
       {/* Footer */}
-      <div className="p-2 border-t border-[var(--color-border)] space-y-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="w-full justify-start gap-2 text-xs"
-          onClick={() => setNewAgentOpen(true)}
-        >
-          <Plus className="w-3.5 h-3.5" />
-          New Agent
+      <div className="p-2 border-t border-[var(--color-border)] space-y-0.5">
+        <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-xs" onClick={() => setNewAgentOpen(true)}>
+          <Plus className="w-3.5 h-3.5" /> New Agent
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="w-full justify-start gap-2 text-xs"
-          onClick={() => setSettingsOpen(true)}
-        >
-          <Settings className="w-3.5 h-3.5" />
-          Settings
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'search' ? 'bg-[var(--color-accent)]' : ''}`} onClick={() => togglePanel('search')}>
+          <Search className="w-3.5 h-3.5" /> Search
+        </Button>
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'tasks' ? 'bg-[var(--color-accent)]' : ''}`} onClick={() => togglePanel('tasks')}>
+          <ListTodo className="w-3.5 h-3.5" /> Tasks
+        </Button>
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'instructions' ? 'bg-[var(--color-accent)]' : ''}`} onClick={() => togglePanel('instructions')}>
+          <FileText className="w-3.5 h-3.5" /> Instructions
+        </Button>
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'admin' ? 'bg-[var(--color-accent)]' : ''}`} onClick={() => togglePanel('admin')}>
+          <BarChart3 className="w-3.5 h-3.5" /> Dashboard
+        </Button>
+        <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-xs" onClick={() => setSettingsOpen(true)}>
+          <Settings className="w-3.5 h-3.5" /> Settings
         </Button>
       </div>
 
