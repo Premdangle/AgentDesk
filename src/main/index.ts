@@ -4,6 +4,7 @@ import { registerAllIpc } from './ipc/index'
 import { stopWatcher } from './services/watcher.service'
 import { terminateWorker } from './services/ocr.service'
 import { stopScheduler } from './services/scheduler.service'
+import { disconnect as disconnectSync } from './services/sync.service'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -56,6 +57,7 @@ app.whenReady().then(() => {
 app.on('before-quit', async () => {
   stopWatcher()
   stopScheduler()
+  disconnectSync()
   await terminateWorker()
 })
 

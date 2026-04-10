@@ -172,6 +172,29 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       required: ['path', 'old_text', 'new_text'],
     },
   },
+  // ── Memory tools ──────────────────────────────────────────────────────
+  {
+    name: 'remember',
+    description: 'Store an important fact, preference, or instruction in persistent memory. This will be recalled in future conversations.',
+    parameters: {
+      type: 'object',
+      properties: {
+        content: { type: 'string', description: 'The fact or information to remember' },
+        type: { type: 'string', description: 'Type of memory', enum: ['fact', 'preference', 'instruction'] },
+      },
+      required: ['content', 'type'],
+    },
+  },
+  {
+    name: 'recall',
+    description: 'Search persistent memory for previously stored facts, preferences, or instructions.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'What to search for in memory (optional — omit to list all)' },
+      },
+    },
+  },
   // ── Workspace search (full-text, no external DB needed) ────────────────
   {
     name: 'search_workspace',
@@ -391,6 +414,36 @@ export async function executeTool(
           ...newLines.map((l) => `+ ${l}`),
         ]
         return { id, content: `Patch preview (not applied):\n\n${diffLines.join('\n')}`, isError: false }
+      }
+
+      // ── Memory tools ──────────────────────────────────────────────────────
+
+      case 'remember': {
+        const content = args['content'] as string
+        const memType = args['type'] as 'fact' | 'preference' | 'instruction'
+        if (!content) return { id, content: 'Error: remember requires a "content" argument', isError: true }
+        await bridge.memory.addEntry(workspacePath, toolCall.args['_agentName'] as string || '', content, memType || 'fact', 'explicit')
+        return { id, content: `Remembered: "${content}" (type: ${memType || 'fact'})`, isError: false }
+      }
+
+      case 'recall': {
+        const agentName = toolCall.args['_agentName'] as string || ''
+        const memory = await bridge.memory.get(workspacePath, agentName)
+        if (memory.entries.length === 0 && !memory.conversationSummary) {
+          return { id, content: 'No memories stored yet.', isError: false }
+        }
+        const query = (args['query'] as string || '').toLowerCase()
+        let entries = memory.entries
+        if (query) {
+          entries = entries.filter((e) => e.content.toLowerCase().includes(query))
+        }
+        const lines = entries.slice(0, 20).map((e) =>
+          `- [${e.type}] ${e.content} (saved: ${new Date(e.createdAt).toLocaleDateString()})`
+        )
+        if (memory.conversationSummary) {
+          lines.unshift(`Summary: ${memory.conversationSummary.slice(0, 500)}`)
+        }
+        return { id, content: lines.length > 0 ? lines.join('\n') : 'No matching memories found.', isError: false }
       }
 
       // ── Workspace search ─────────────────────────────────────────────────

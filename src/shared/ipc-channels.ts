@@ -84,6 +84,33 @@ export const IPC = {
   VERSION_REVERT: 'version:revert',
   VERSION_READ: 'version:read',
 
+  // Sync / Collaboration
+  SYNC_CONNECT: 'sync:connect',
+  SYNC_DISCONNECT: 'sync:disconnect',
+  SYNC_GET_STATUS: 'sync:getStatus',
+  SYNC_GET_PRESENCE: 'sync:getPresence',
+  SYNC_BROADCAST: 'sync:broadcast',
+
+  // Team / Auth
+  TEAM_MEMBERS: 'team:members',
+  TEAM_ADD_MEMBER: 'team:addMember',
+  TEAM_REMOVE_MEMBER: 'team:removeMember',
+  TEAM_UPDATE_ROLE: 'team:updateRole',
+  TEAM_CHECK_PERMISSION: 'team:checkPermission',
+  TEAM_INVITE: 'team:invite',
+
+  // Usage
+  USAGE_RECORD: 'usage:record',
+  USAGE_SUMMARY: 'usage:summary',
+  USAGE_DAILY: 'usage:daily',
+  USAGE_DATES: 'usage:dates',
+
+  // Audit
+  AUDIT_QUERY: 'audit:query',
+  AUDIT_ACTIONS: 'audit:actions',
+  AUDIT_CLEAR: 'audit:clear',
+  AUDIT_SIZE: 'audit:size',
+
   // Custom Tools
   CUSTOM_TOOL_LIST: 'customTool:list',
   CUSTOM_TOOL_CREATE: 'customTool:create',
@@ -141,6 +168,9 @@ export const IPC = {
   // Push events (main → renderer)
   TASK_STATUS: 'task:status',
   TRIGGER_FIRED: 'trigger:fired',
+  SYNC_STATUS_CHANGED: 'sync:statusChanged',
+  SYNC_PRESENCE: 'sync:presence',
+  SYNC_EVENT: 'sync:event',
   FILE_CHANGED: 'file:changed',
   INDEX_UPDATED: 'index:updated',
 } as const

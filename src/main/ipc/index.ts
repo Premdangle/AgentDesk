@@ -15,6 +15,8 @@ import { registerVersioningIpc } from './versioning.ipc'
 import { registerTasksIpc } from './tasks.ipc'
 import { registerSearchIpc } from './search.ipc'
 import { registerCustomToolsIpc } from './customTools.ipc'
+import { registerAuditIpc } from './audit.ipc'
+import { registerCollaborationIpc } from './collaboration.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -33,4 +35,6 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerTasksIpc(win)
   registerSearchIpc()
   registerCustomToolsIpc()
+  registerAuditIpc()
+  registerCollaborationIpc(win)
 }

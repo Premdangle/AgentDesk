@@ -1,0 +1,18 @@
+{
+  "app.name": "AgentDesk",
+  "sidebar.newAgent": "Nouvel Agent",
+  "sidebar.settings": "Paramètres",
+  "chat.placeholder": "Message à l'agent...",
+  "chat.send": "Envoyer",
+  "chat.stop": "Arrêter",
+  "mode.chat": "Chat",
+  "mode.reason": "Raisonner",
+  "mode.plan": "Plan",
+  "mode.agent": "Agent",
+  "settings.title": "Paramètres",
+  "workspace.open": "Ouvrir un Dossier",
+  "workspace.create": "Créer un Espace de Travail",
+  "workspace.recent": "Espaces Récents",
+  "workspace.noAgent": "Sélectionnez un agent pour commencer",
+  "error.noApiKey": "Aucune clé API configurée. Allez dans Paramètres → Clés API."
+}

@@ -141,6 +141,52 @@ export const bridge = {
       invoke<string | null>(IPC.EXPORT_CONTEXT_BUNDLE, { workspacePath, agentName, includeFiles }),
   },
 
+  sync: {
+    connect: (config: { serverUrl: string; workspaceId: string; userId: string; token?: string }) =>
+      invoke<void>(IPC.SYNC_CONNECT, config),
+    disconnect: () => invoke<void>(IPC.SYNC_DISCONNECT),
+    getStatus: () => invoke<string>(IPC.SYNC_GET_STATUS),
+    getPresence: () => invoke<Array<{ userId: string; displayName: string; activeAgent?: string; lastSeenAt: number }>>(IPC.SYNC_GET_PRESENCE),
+    broadcast: (type: string, payload: Record<string, unknown>) => invoke<void>(IPC.SYNC_BROADCAST, { type, payload }),
+  },
+
+  team: {
+    members: (workspacePath: string) =>
+      invoke<Array<{ userId: string; displayName: string; role: string; joinedAt: number }>>(IPC.TEAM_MEMBERS, { workspacePath }),
+    addMember: (workspacePath: string, member: { userId: string; displayName: string; role: string }) =>
+      invoke<{ userId: string; role: string }>(IPC.TEAM_ADD_MEMBER, { workspacePath, member }),
+    removeMember: (workspacePath: string, userId: string) =>
+      invoke<void>(IPC.TEAM_REMOVE_MEMBER, { workspacePath, userId }),
+    updateRole: (workspacePath: string, userId: string, role: string) =>
+      invoke<{ userId: string; role: string } | null>(IPC.TEAM_UPDATE_ROLE, { workspacePath, userId, role }),
+    checkPermission: (workspacePath: string, userId: string, action: string) =>
+      invoke<boolean>(IPC.TEAM_CHECK_PERMISSION, { workspacePath, userId, action }),
+    invite: (workspacePath: string, email: string, role: string) =>
+      invoke<void>(IPC.TEAM_INVITE, { workspacePath, email, role }),
+  },
+
+  usage: {
+    record: (workspacePath: string, providerId: string, modelId: string, agentName: string, inputTokens: number, outputTokens: number, type?: string) =>
+      invoke<void>(IPC.USAGE_RECORD, { workspacePath, providerId, modelId, agentName, inputTokens, outputTokens, type }),
+    summary: (workspacePath: string, days?: number) =>
+      invoke<{ totalInputTokens: number; totalOutputTokens: number; totalCostUsd: number; totalCalls: number; byProvider: Record<string, unknown>; byAgent: Record<string, unknown> }>(
+        IPC.USAGE_SUMMARY, { workspacePath, days }
+      ),
+    daily: (workspacePath: string, date: string) =>
+      invoke<{ date: string; totalInputTokens: number; totalOutputTokens: number; totalCostUsd: number } | null>(
+        IPC.USAGE_DAILY, { workspacePath, date }
+      ),
+    dates: (workspacePath: string) => invoke<string[]>(IPC.USAGE_DATES, { workspacePath }),
+  },
+
+  audit: {
+    query: (query: { workspacePath: string; startTime?: number; endTime?: number; action?: string; actor?: string; limit?: number }) =>
+      invoke<Array<{ timestamp: number; actor: string; action: string; resource: string; details?: string; result: string }>>(IPC.AUDIT_QUERY, query),
+    actions: (workspacePath: string) => invoke<string[]>(IPC.AUDIT_ACTIONS, { workspacePath }),
+    clear: (workspacePath: string) => invoke<void>(IPC.AUDIT_CLEAR, { workspacePath }),
+    size: (workspacePath: string) => invoke<number>(IPC.AUDIT_SIZE, { workspacePath }),
+  },
+
   customTools: {
     list: (workspacePath: string) =>
       invoke<Array<{ name: string; description: string; parameters: Record<string, unknown>; executor: Record<string, unknown> }>>(IPC.CUSTOM_TOOL_LIST, { workspacePath }),
@@ -271,6 +317,12 @@ export const bridge = {
       window.electron.on(IPC.TASK_STATUS, listener as (...args: unknown[]) => void),
     triggerFired: (listener: (payload: { triggerId: string; triggerName: string; agentName: string; prompt: string; relPath: string; eventType: string }) => void) =>
       window.electron.on(IPC.TRIGGER_FIRED, listener as (...args: unknown[]) => void),
+    syncStatusChanged: (listener: (payload: { status: string }) => void) =>
+      window.electron.on(IPC.SYNC_STATUS_CHANGED, listener as (...args: unknown[]) => void),
+    syncPresence: (listener: (payload: Array<{ userId: string; displayName: string; activeAgent?: string }>) => void) =>
+      window.electron.on(IPC.SYNC_PRESENCE, listener as (...args: unknown[]) => void),
+    syncEvent: (listener: (payload: { type: string; [key: string]: unknown }) => void) =>
+      window.electron.on(IPC.SYNC_EVENT, listener as (...args: unknown[]) => void),
     fileChanged: (listener: (payload: { workspacePath: string; relPath: string; eventType: string }) => void) =>
       window.electron.on(IPC.FILE_CHANGED, listener as (...args: unknown[]) => void),
     indexUpdated: (listener: (payload: { workspacePath: string }) => void) =>

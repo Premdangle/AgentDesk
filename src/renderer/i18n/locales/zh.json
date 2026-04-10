@@ -1,0 +1,21 @@
+{
+  "app.name": "AgentDesk",
+  "sidebar.newAgent": "新建代理",
+  "sidebar.settings": "设置",
+  "chat.placeholder": "给代理发消息...",
+  "chat.placeholder.plan": "描述你想要计划的内容...",
+  "chat.placeholder.agent": "告诉代理要做什么...",
+  "chat.placeholder.reason": "提出需要深入分析的问题...",
+  "chat.send": "发送",
+  "chat.stop": "停止",
+  "mode.chat": "聊天",
+  "mode.reason": "推理",
+  "mode.plan": "计划",
+  "mode.agent": "代理",
+  "settings.title": "设置",
+  "workspace.open": "打开文件夹",
+  "workspace.create": "创建工作区",
+  "workspace.recent": "最近的工作区",
+  "workspace.noAgent": "选择一个代理开始聊天",
+  "error.noApiKey": "未配置API密钥。请前往设置→API密钥进行配置。"
+}
