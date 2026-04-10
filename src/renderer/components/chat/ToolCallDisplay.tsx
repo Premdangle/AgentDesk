@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronRight, ChevronDown, FileText, FilePlus, Trash2, Terminal, FolderSearch, CheckCircle, XCircle, Clock } from 'lucide-react'
+import { ChevronRight, ChevronDown, FileText, FilePlus, FilePen, Trash2, Terminal, FolderSearch, CheckCircle, XCircle, Clock } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
 export interface ToolCallRecord {
@@ -15,6 +15,7 @@ export interface ToolCallRecord {
 const TOOL_ICONS: Record<string, React.ReactNode> = {
   read_file: <FileText className="w-3.5 h-3.5" />,
   write_file: <FilePlus className="w-3.5 h-3.5" />,
+  edit_file: <FilePen className="w-3.5 h-3.5" />,
   list_files: <FolderSearch className="w-3.5 h-3.5" />,
   delete_file: <Trash2 className="w-3.5 h-3.5" />,
   run_terminal: <Terminal className="w-3.5 h-3.5" />,
@@ -23,6 +24,7 @@ const TOOL_ICONS: Record<string, React.ReactNode> = {
 const TOOL_LABELS: Record<string, string> = {
   read_file: 'Read',
   write_file: 'Write',
+  edit_file: 'Edit',
   list_files: 'List files',
   delete_file: 'Delete',
   run_terminal: 'Terminal',

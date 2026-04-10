@@ -134,8 +134,21 @@ async function runAgentLoop(
   updateMessage: (id: string, patch: Partial<AgentMessage>) => void
 ) {
   const allToolCalls: ToolCallRecord[] = []
-  const toolSystemPrompt = agent.systemPrompt +
-    '\n\nYou have access to the user\'s workspace. You can read, write, list, and delete files, and run terminal commands. Use tools when needed. Always explain what you\'re doing before using tools.'
+  const toolSystemPrompt = agent.systemPrompt + `
+
+You have access to the user's workspace folder with these tools:
+- read_file: Read file contents
+- write_file: Create/overwrite a file. You MUST include the COMPLETE file content — every single line. Never use placeholders like "..." or "// rest of code here". Always write the full file.
+- edit_file: Replace a specific text snippet in a file. Use this for small changes instead of rewriting the whole file.
+- list_files: List directory contents
+- delete_file: Delete a file (requires user approval)
+- run_terminal: Run a shell command (requires user approval)
+
+IMPORTANT RULES:
+1. When using write_file, ALWAYS provide the COMPLETE file content. Never truncate, abbreviate, or use comments like "// existing code" as placeholders.
+2. For small changes to existing files, prefer edit_file over write_file — it's safer and faster.
+3. Always read_file first before editing to see the current content.
+4. Explain what you're doing before each tool call.`
 
   const convo: ToolCallMessage[] = useChatStore.getState().messages
     .filter((m) => !m.isStreaming && m.id !== assistantId)
@@ -150,55 +163,70 @@ async function runAgentLoop(
 
   let finalText = ''
 
-  for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    updateMessage(assistantId, {
-      content: finalText || (round > 0 ? 'Working...' : ''),
-      isStreaming: true,
-      toolCalls: allToolCalls.length ? [...allToolCalls] : undefined,
-    })
+  try {
+    for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      updateMessage(assistantId, {
+        content: finalText || (round > 0 ? 'Working...' : ''),
+        isStreaming: true,
+        toolCalls: allToolCalls.length ? [...allToolCalls] : undefined,
+      })
 
-    const response = await callWithTools(providerId, apiKey, agent.modelId, convo, toolSystemPrompt)
-    if (response.text) finalText += (finalText ? '\n\n' : '') + response.text
-    if (response.toolCalls.length === 0) break
-
-    convo.push(...response.rawMessages)
-
-    for (const tc of response.toolCalls) {
-      const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args }
-
-      if (needsPermission(tc.name)) {
-        const approved = await usePermissionStore.getState().requestPermission({
-          id: tc.id,
-          toolName: tc.name,
-          command: tc.args['command'] as string | undefined,
-          path: tc.args['path'] as string | undefined,
-          reason: tc.args['reason'] as string | undefined,
-        })
-        if (!approved) {
-          record.result = 'User denied this action.'
-          record.isError = true
-          record.approved = false
-          allToolCalls.push(record)
-          convo.push({ role: 'tool', content: 'User denied permission for this action.', toolCallId: tc.id, name: tc.name })
-          continue
-        }
-        record.approved = true
+      let response
+      try {
+        response = await callWithTools(providerId, apiKey, agent.modelId, convo, toolSystemPrompt)
+      } catch (err) {
+        // API call failed — save what we have and stop
+        const errMsg = err instanceof Error ? err.message : String(err)
+        finalText += (finalText ? '\n\n' : '') + `**Error during tool call:** ${errMsg}`
+        break
       }
 
-      const start = Date.now()
-      const result = await executeTool(workspacePath, tc)
-      record.result = result.content
-      record.isError = result.isError
-      record.durationMs = Date.now() - start
-      allToolCalls.push(record)
-      convo.push({ role: 'tool', content: result.content, toolCallId: tc.id, name: tc.name })
+      if (response.text) finalText += (finalText ? '\n\n' : '') + response.text
+      if (response.toolCalls.length === 0) break
 
-      updateMessage(assistantId, {
-        content: finalText || 'Working...',
-        isStreaming: true,
-        toolCalls: [...allToolCalls],
-      })
+      convo.push(...response.rawMessages)
+
+      for (const tc of response.toolCalls) {
+        const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args }
+
+        if (needsPermission(tc.name)) {
+          const approved = await usePermissionStore.getState().requestPermission({
+            id: tc.id,
+            toolName: tc.name,
+            command: tc.args['command'] as string | undefined,
+            path: tc.args['path'] as string | undefined,
+            reason: tc.args['reason'] as string | undefined,
+          })
+          if (!approved) {
+            record.result = 'User denied this action.'
+            record.isError = true
+            record.approved = false
+            allToolCalls.push(record)
+            convo.push({ role: 'tool', content: 'User denied permission for this action.', toolCallId: tc.id, name: tc.name })
+            continue
+          }
+          record.approved = true
+        }
+
+        const start = Date.now()
+        const result = await executeTool(workspacePath, tc)
+        record.result = result.content
+        record.isError = result.isError
+        record.durationMs = Date.now() - start
+        allToolCalls.push(record)
+        convo.push({ role: 'tool', content: result.content, toolCallId: tc.id, name: tc.name })
+
+        updateMessage(assistantId, {
+          content: finalText || 'Working...',
+          isStreaming: true,
+          toolCalls: [...allToolCalls],
+        })
+      }
     }
+  } catch (err) {
+    // Catch any unexpected error in the loop — don't lose accumulated work
+    const errMsg = err instanceof Error ? err.message : String(err)
+    finalText += (finalText ? '\n\n' : '') + `**Error:** ${errMsg}`
   }
 
   updateMessage(assistantId, {
@@ -268,14 +296,27 @@ export function useStreamingChat() {
       await persistAssistantMessage(workspacePath, agentName, assistantId)
     } catch (err: unknown) {
       const currentContent = useChatStore.getState().messages.find((m) => m.id === assistantId)?.content ?? ''
-      const errContent = err instanceof Error && err.name === 'AbortError'
-        ? currentContent
-        : `Error: ${err instanceof Error ? err.message : String(err)}`
-      updateMessage(assistantId, { content: errContent, isStreaming: false, error: 'stream_error' })
+      if (err instanceof Error && err.name === 'AbortError') {
+        // User stopped — keep whatever content we have
+        updateMessage(assistantId, {
+          content: currentContent || '(Stopped by user)',
+          isStreaming: false,
+        })
+        if (currentContent) {
+          await persistAssistantMessage(workspacePath, agentName, assistantId).catch(() => {})
+        }
+      } else {
+        const errMsg = err instanceof Error ? err.message : String(err)
+        updateMessage(assistantId, {
+          content: currentContent ? `${currentContent}\n\n---\n**Error:** ${errMsg}` : `Error: ${errMsg}`,
+          isStreaming: false,
+          error: 'stream_error',
+        })
+      }
     } finally {
       setStreaming(false)
       if (useTools) {
-        bridge.files.listTree(workspacePath).then((tree) => useFileStore.setState({ tree }))
+        bridge.files.listTree(workspacePath).then((tree) => useFileStore.setState({ tree })).catch(() => {})
       }
     }
   }, [workspace, activeAgent, addUserMessage, addAssistantPlaceholder, updateMessage, persistAssistantMessage, setStreaming, getDecryptedKey, vectordb])

@@ -7,6 +7,15 @@ import type { ToolDef, ToolCall } from './agentTools'
 import type { ProviderId } from '../types/provider'
 import { WORKSPACE_TOOLS } from './agentTools'
 
+function safeParseArgs(raw: unknown): Record<string, unknown> {
+  if (!raw) return {}
+  if (typeof raw === 'object') return raw as Record<string, unknown>
+  if (typeof raw === 'string') {
+    try { return JSON.parse(raw) as Record<string, unknown> } catch { return {} }
+  }
+  return {}
+}
+
 export interface ToolCallMessage {
   role: 'user' | 'assistant' | 'tool'
   content: string
@@ -141,7 +150,7 @@ async function callOpenAICompat(
   const toolCalls: ToolCall[] = (msg?.tool_calls ?? []).map((tc) => ({
     id: tc.id,
     name: tc.function.name,
-    args: JSON.parse(tc.function.arguments),
+    args: safeParseArgs(tc.function.arguments),
   }))
 
   return { text, toolCalls, rawMessages: [{ role: 'assistant', content: text, toolCalls }] }

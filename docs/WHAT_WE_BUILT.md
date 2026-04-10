@@ -125,7 +125,7 @@ Every file in the project, organized by module.
 
 | File | Purpose |
 |---|---|
-| `agentTools.ts` | 5 tool definitions + `executeTool()` dispatcher + `needsPermission()` |
+| `agentTools.ts` | 6 tool definitions (read_file, write_file, edit_file, list_files, delete_file, run_terminal) + `executeTool()` dispatcher + `needsPermission()` |
 | `toolCaller.ts` | Multi-provider tool calling (Anthropic/OpenAI/Gemini format converters), `callWithTools()` |
 | `embeddings.ts` | OpenAI embeddings API, batch embedding, `chunkText()` (512-token overlapping chunks) |
 | `vectordb/types.ts` | `VectorDbAdapter` interface, `VectorDbConfig`, `DocumentChunk`, `SearchResult` |
@@ -214,7 +214,7 @@ Every file in the project, organized by module.
 - [x] Switch model mid-conversation
 - [x] Three chat modes: Chat, Plan, Agent
 - [x] Plan mode: step-by-step plans with approve/reject/skip/execute
-- [x] Agent mode: 5 tools (read, write, list, delete, terminal)
+- [x] Agent mode: 6 tools (read, write, edit, list, delete, terminal)
 - [x] Multi-provider tool calling (Anthropic, OpenAI, Gemini, Mistral, Groq)
 - [x] Permission dialog for terminal + delete
 - [x] Inline tool call display with expandable results

@@ -72,15 +72,26 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   setStreaming: (streaming, controller) => {
-    set({ isStreaming: streaming, abortController: controller ?? null })
+    if (!streaming) {
+      // When stopping, also mark any streaming messages as done
+      set((s) => ({
+        isStreaming: false,
+        abortController: null,
+        messages: s.messages.map((m) =>
+          m.isStreaming ? { ...m, isStreaming: false } : m
+        ),
+      }))
+    } else {
+      set({ isStreaming: true, abortController: controller ?? null })
+    }
   },
 
   stopStreaming: () => {
     const { abortController } = get()
     abortController?.abort()
-    set({ isStreaming: false, abortController: null })
-    // Mark the last streaming message as done
     set((s) => ({
+      isStreaming: false,
+      abortController: null,
       messages: s.messages.map((m) =>
         m.isStreaming ? { ...m, isStreaming: false } : m
       ),

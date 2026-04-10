@@ -15,14 +15,26 @@ Read the full contents of a file in the workspace.
 | Implementation | `bridge.files.read()` → main process `fs.readFileSync` |
 
 ### write_file
-Create a new file or overwrite an existing file.
+Create a new file or overwrite an existing file with complete content.
 
 | Property | Value |
 |---|---|
 | Permission | Auto-approved |
-| Parameters | `path` (string, required), `content` (string, required) |
-| Returns | Confirmation with file path and char count |
+| Parameters | `path` (string, required), `content` (string, required — must be the COMPLETE file, no placeholders) |
+| Returns | Confirmation with file path, char count, and line count |
 | Implementation | `bridge.files.write()` → creates parent dirs automatically |
+| Validation | Empty content returns an error prompting the AI to provide full content |
+
+### edit_file
+Edit an existing file by replacing a specific text snippet. Preferred over `write_file` for small changes — safer and doesn't risk losing content.
+
+| Property | Value |
+|---|---|
+| Permission | Auto-approved |
+| Parameters | `path` (string, required), `old_text` (string, required — must match exactly including whitespace), `new_text` (string, required) |
+| Returns | Confirmation with chars replaced |
+| Implementation | Reads file → finds `old_text` → replaces with `new_text` → writes back |
+| Error handling | If `old_text` not found, returns error with the first 500 chars of the file so the AI can see the actual content |
 
 ### list_files
 List files and directories inside a workspace path.
@@ -99,6 +111,7 @@ Each tool call in the chat shows as a collapsible card:
 **Icons by tool:**
 - `read_file` → 📄 FileText
 - `write_file` → 📝 FilePlus
+- `edit_file` → ✏️ FilePen
 - `list_files` → 🔍 FolderSearch
 - `delete_file` → 🗑️ Trash2
 - `run_terminal` → 💻 Terminal
@@ -122,7 +135,10 @@ The agent can make up to **15 tool rounds** per message. Each round:
 The loop ends when:
 - The AI responds with text only (no tool calls)
 - The 15-round limit is reached
-- An unrecoverable error occurs
+
+**Error recovery:** If an API call fails mid-loop (timeout, rate limit, network error), the loop stops gracefully — all accumulated text and tool results are preserved and displayed. The error message is appended to the response instead of replacing it.
+
+**User abort:** If the user clicks Stop during an agent loop, whatever content and tool results have been accumulated so far are kept and saved to disk.
 
 After the loop, the file tree is automatically refreshed to reflect any changes the agent made.
 

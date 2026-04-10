@@ -15,6 +15,9 @@ export async function runCommand(
   command: string,
   timeoutMs = 30_000
 ): Promise<TerminalResult> {
+  if (!command || typeof command !== 'string') {
+    return { stdout: '', stderr: 'Error: no command provided', exitCode: 1, durationMs: 0 }
+  }
   const start = Date.now()
   try {
     const { stdout, stderr } = await execAsync(command, {

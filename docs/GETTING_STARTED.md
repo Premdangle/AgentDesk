@@ -93,6 +93,7 @@ AI gets full tool access to your workspace:
 |---|---|
 | `read_file` | Auto |
 | `write_file` | Auto |
+| `edit_file` | Auto |
 | `list_files` | Auto |
 | `delete_file` | Asks first |
 | `run_terminal` | Always asks |
