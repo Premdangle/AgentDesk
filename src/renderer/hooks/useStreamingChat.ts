@@ -254,27 +254,54 @@ IMPORTANT RULES:
 
       convo.push(...response.rawMessages)
 
-      for (const tc of response.toolCalls) {
+      // Separate tools into those needing permission (sequential) and safe ones (parallelizable)
+      const permissionTools = response.toolCalls.filter((tc) => needsPermission(tc.name))
+      const safeTools = response.toolCalls.filter((tc) => !needsPermission(tc.name))
+
+      // Execute safe tools in parallel
+      if (safeTools.length > 0) {
+        const safeResults = await Promise.all(safeTools.map(async (tc) => {
+          const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args }
+          const start = Date.now()
+          const result = await executeTool(workspacePath, tc)
+          record.result = result.content
+          record.isError = result.isError
+          record.durationMs = Date.now() - start
+          return { record, tc, result }
+        }))
+
+        for (const { record, tc, result } of safeResults) {
+          allToolCalls.push(record)
+          convo.push({ role: 'tool', content: result.content, toolCallId: tc.id, name: tc.name })
+        }
+
+        updateMessage(assistantId, {
+          content: finalText || 'Working...',
+          isStreaming: true,
+          toolCalls: [...allToolCalls],
+        })
+      }
+
+      // Execute permission-requiring tools sequentially (need user approval)
+      for (const tc of permissionTools) {
         const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args }
 
-        if (needsPermission(tc.name)) {
-          const approved = await usePermissionStore.getState().requestPermission({
-            id: tc.id,
-            toolName: tc.name,
-            command: tc.args['command'] as string | undefined,
-            path: tc.args['path'] as string | undefined,
-            reason: tc.args['reason'] as string | undefined,
-          })
-          if (!approved) {
-            record.result = 'User denied this action.'
-            record.isError = true
-            record.approved = false
-            allToolCalls.push(record)
-            convo.push({ role: 'tool', content: 'User denied permission for this action.', toolCallId: tc.id, name: tc.name })
-            continue
-          }
-          record.approved = true
+        const approved = await usePermissionStore.getState().requestPermission({
+          id: tc.id,
+          toolName: tc.name,
+          command: tc.args['command'] as string | undefined,
+          path: tc.args['path'] as string | undefined,
+          reason: tc.args['reason'] as string | undefined,
+        })
+        if (!approved) {
+          record.result = 'User denied this action.'
+          record.isError = true
+          record.approved = false
+          allToolCalls.push(record)
+          convo.push({ role: 'tool', content: 'User denied permission for this action.', toolCallId: tc.id, name: tc.name })
+          continue
         }
+        record.approved = true
 
         const start = Date.now()
         const result = await executeTool(workspacePath, tc)

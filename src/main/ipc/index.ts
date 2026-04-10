@@ -12,6 +12,7 @@ import { registerContextIpc } from './context.ipc'
 import { registerMemoryIpc } from './memory.ipc'
 import { registerGitIpc } from './git.ipc'
 import { registerVersioningIpc } from './versioning.ipc'
+import { registerTasksIpc } from './tasks.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -27,4 +28,5 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerMemoryIpc()
   registerGitIpc()
   registerVersioningIpc()
+  registerTasksIpc(win)
 }

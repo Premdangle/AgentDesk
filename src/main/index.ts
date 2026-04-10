@@ -3,6 +3,7 @@ import { join } from 'path'
 import { registerAllIpc } from './ipc/index'
 import { stopWatcher } from './services/watcher.service'
 import { terminateWorker } from './services/ocr.service'
+import { stopScheduler } from './services/scheduler.service'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -33,6 +34,7 @@ function createWindow(): void {
 
   mainWindow.on('closed', () => {
     stopWatcher()
+    stopScheduler()
     mainWindow = null
   })
 
@@ -53,6 +55,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', async () => {
   stopWatcher()
+  stopScheduler()
   await terminateWorker()
 })
 

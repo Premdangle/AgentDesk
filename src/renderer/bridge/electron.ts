@@ -185,7 +185,41 @@ export const bridge = {
       invoke<void>(IPC.MEMORY_CLEAR, { workspacePath, agentName }),
   },
 
+  tasks: {
+    create: (workspacePath: string, agentName: string, prompt: string, providerId: string, modelId: string, systemPrompt: string) =>
+      invoke<{ id: string; status: string; createdAt: number }>(IPC.TASK_CREATE, { workspacePath, agentName, prompt, providerId, modelId, systemPrompt }),
+    start: (workspacePath: string, taskId: string) =>
+      invoke<void>(IPC.TASK_START, { workspacePath, taskId }),
+    stop: (taskId: string) => invoke<boolean>(IPC.TASK_STOP, { taskId }),
+    list: (workspacePath: string) =>
+      invoke<Array<{ id: string; agentName: string; prompt: string; status: string; createdAt: number; completedAt?: number; result?: string; error?: string }>>(IPC.TASK_LIST, { workspacePath }),
+    get: (workspacePath: string, taskId: string) =>
+      invoke<{ id: string; status: string; result?: string; error?: string } | null>(IPC.TASK_GET, { workspacePath, taskId }),
+    delete: (workspacePath: string, taskId: string) =>
+      invoke<void>(IPC.TASK_DELETE, { workspacePath, taskId }),
+  },
+
+  schedules: {
+    create: (payload: { name: string; agentName: string; prompt: string; providerId: string; modelId: string; systemPrompt: string; intervalMs: number }) =>
+      invoke<{ id: string; name: string; enabled: boolean }>(IPC.SCHEDULE_CREATE, payload),
+    list: () => invoke<Array<{ id: string; name: string; agentName: string; intervalMs: number; enabled: boolean; lastRunAt?: number; nextRunAt?: number }>>(IPC.SCHEDULE_LIST),
+    delete: (scheduleId: string) => invoke<void>(IPC.SCHEDULE_DELETE, { scheduleId }),
+    toggle: (scheduleId: string, enabled: boolean) =>
+      invoke<{ id: string; enabled: boolean } | null>(IPC.SCHEDULE_TOGGLE, { scheduleId, enabled }),
+  },
+
+  triggers: {
+    create: (trigger: { id: string; name: string; filePattern: string; events: string[]; agentName: string; prompt: string; enabled: boolean; createdAt: number; debounceMs: number }) =>
+      invoke<unknown>(IPC.TRIGGER_CREATE, trigger),
+    list: () => invoke<Array<{ id: string; name: string; filePattern: string; events: string[]; agentName: string; enabled: boolean }>>(IPC.TRIGGER_LIST),
+    delete: (triggerId: string) => invoke<void>(IPC.TRIGGER_DELETE, { triggerId }),
+  },
+
   on: {
+    taskStatus: (listener: (payload: { id: string; status: string; result?: string; error?: string }) => void) =>
+      window.electron.on(IPC.TASK_STATUS, listener as (...args: unknown[]) => void),
+    triggerFired: (listener: (payload: { triggerId: string; triggerName: string; agentName: string; prompt: string; relPath: string; eventType: string }) => void) =>
+      window.electron.on(IPC.TRIGGER_FIRED, listener as (...args: unknown[]) => void),
     fileChanged: (listener: (payload: { workspacePath: string; relPath: string; eventType: string }) => void) =>
       window.electron.on(IPC.FILE_CHANGED, listener as (...args: unknown[]) => void),
     indexUpdated: (listener: (payload: { workspacePath: string }) => void) =>

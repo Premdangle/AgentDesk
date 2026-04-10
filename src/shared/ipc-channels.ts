@@ -92,7 +92,28 @@ export const IPC = {
   MEMORY_BUILD_CONTEXT: 'memory:buildContext',
   MEMORY_CLEAR: 'memory:clear',
 
+  // Tasks
+  TASK_CREATE: 'task:create',
+  TASK_START: 'task:start',
+  TASK_STOP: 'task:stop',
+  TASK_LIST: 'task:list',
+  TASK_GET: 'task:get',
+  TASK_DELETE: 'task:delete',
+
+  // Schedules
+  SCHEDULE_CREATE: 'schedule:create',
+  SCHEDULE_LIST: 'schedule:list',
+  SCHEDULE_DELETE: 'schedule:delete',
+  SCHEDULE_TOGGLE: 'schedule:toggle',
+
+  // Triggers
+  TRIGGER_CREATE: 'trigger:create',
+  TRIGGER_LIST: 'trigger:list',
+  TRIGGER_DELETE: 'trigger:delete',
+
   // Push events (main → renderer)
+  TASK_STATUS: 'task:status',
+  TRIGGER_FIRED: 'trigger:fired',
   FILE_CHANGED: 'file:changed',
   INDEX_UPDATED: 'index:updated',
 } as const
