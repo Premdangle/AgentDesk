@@ -1,4 +1,4 @@
-export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'mistral' | 'groq'
+export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'mistral' | 'groq' | 'ollama'
 
 export interface ModelDef {
   id: string

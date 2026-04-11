@@ -256,6 +256,7 @@ const API_URLS: Record<string, string> = {
   openai: 'https://api.openai.com/v1',
   mistral: 'https://api.mistral.ai/v1',
   groq: 'https://api.groq.com/openai/v1',
+  ollama: 'http://localhost:11434/v1',
 }
 
 export async function callWithTools(
@@ -273,6 +274,7 @@ export async function callWithTools(
     case 'openai':
     case 'mistral':
     case 'groq':
+    case 'ollama':
       return callOpenAICompat(apiKey, model, messages, systemPrompt, API_URLS[providerId])
     default:
       throw new Error(`Tool calling not supported for: ${providerId}`)

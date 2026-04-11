@@ -74,6 +74,25 @@ export const PROVIDERS: ProviderDefinition[] = [
       { id: 'mixtral-8x7b-32768', name: 'Mixtral 8x7B', contextWindow: 32768 },
     ],
   },
+  {
+    id: 'ollama',
+    name: 'Ollama (Local)',
+    color: '#FFFFFF',
+    bgColor: '#1A1A1A',
+    apiKeyPlaceholder: 'No key needed — Ollama runs locally',
+    apiKeyPrefix: '',
+    docsUrl: 'https://ollama.com',
+    models: [
+      { id: 'llama3.2', name: 'Llama 3.2 (3B)', contextWindow: 128000 },
+      { id: 'llama3.1', name: 'Llama 3.1 (8B)', contextWindow: 128000 },
+      { id: 'mistral', name: 'Mistral (7B)', contextWindow: 32000 },
+      { id: 'codellama', name: 'Code Llama (7B)', contextWindow: 16000 },
+      { id: 'deepseek-coder-v2', name: 'DeepSeek Coder V2', contextWindow: 128000 },
+      { id: 'qwen2.5-coder', name: 'Qwen 2.5 Coder (7B)', contextWindow: 32000 },
+      { id: 'gemma2', name: 'Gemma 2 (9B)', contextWindow: 8000 },
+      { id: 'phi3', name: 'Phi-3 (3.8B)', contextWindow: 128000 },
+    ],
+  },
 ]
 
 export const PROVIDER_MAP = new Map(PROVIDERS.map((p) => [p.id, p]))

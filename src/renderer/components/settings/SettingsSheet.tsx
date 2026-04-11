@@ -7,10 +7,11 @@ import { PROVIDERS } from '../../constants/providers'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { RagSettings } from './RagSettings'
+import { OllamaSettings } from './OllamaSettings'
 import type { ProviderId } from '../../types/provider'
 import { bridge } from '../../bridge/electron'
 
-type Tab = 'keys' | 'rag' | 'appearance'
+type Tab = 'keys' | 'rag' | 'ollama' | 'appearance'
 
 interface Props {
   open: boolean
@@ -55,7 +56,7 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
 
         {/* Tabs */}
         <div className="flex gap-1 border-b border-[var(--color-border)] -mx-6 px-6 pb-0">
-          {(['keys', 'rag', 'appearance'] as Tab[]).map((t) => (
+          {(['keys', 'rag', 'ollama', 'appearance'] as Tab[]).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -65,7 +66,7 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                   : 'border-transparent text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]'
               }`}
             >
-              {t === 'keys' ? 'API Keys' : t === 'rag' ? 'RAG Engine' : 'Appearance'}
+              {t === 'keys' ? 'API Keys' : t === 'rag' ? 'RAG Engine' : t === 'ollama' ? 'Ollama' : 'Appearance'}
             </button>
           ))}
         </div>
@@ -97,6 +98,13 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
           {tab === 'rag' && (
             <section>
               <RagSettings />
+            </section>
+          )}
+
+          {/* Ollama tab */}
+          {tab === 'ollama' && (
+            <section>
+              <OllamaSettings />
             </section>
           )}
 
