@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react'
-import { Loader2, RefreshCw, Plus, Trash2, Brain, CheckCircle2, XCircle, AlertTriangle, Database, Globe } from 'lucide-react'
+import { Loader2, RefreshCw, Plus, Trash2, CheckCircle2, XCircle, AlertTriangle, Database, Globe, Lock, ExternalLink } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
+import { SudoDialog } from '../ui/SudoDialog'
 import { useRagStore, type RagConnectionConfig } from '../../stores/ragStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
+import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
 
 const DB_PROVIDERS = [
@@ -98,7 +100,7 @@ export function RagSettings() {
   const { workspace } = useWorkspaceStore()
   const {
     config, isReady, isStarting, port, liveConnections, preflight,
-    embeddingProvider, embeddingModel, totalFiles, totalChunks, isSyncing,
+    embeddingProvider, totalFiles, totalChunks, isSyncing,
     loadConfig, saveConfig, checkPreflight, start, stop,
     addConnection, removeConnection, updateConnection, syncWorkspace,
   } = useRagStore()
@@ -108,6 +110,11 @@ export function RagSettings() {
   const [localPort, setLocalPort] = useState(String(config.port || 0))
   const [showAdd, setShowAdd] = useState(false)
 
+  // Python install state
+  const [showPythonSudo, setShowPythonSudo] = useState(false)
+  const [pythonInstalling, setPythonInstalling] = useState(false)
+  const [pythonInstallLog, setPythonInstallLog] = useState('')
+
   useEffect(() => {
     if (workspace) { loadConfig(workspace.path); checkPreflight() }
   }, [workspace, loadConfig, checkPreflight])
@@ -115,6 +122,59 @@ export function RagSettings() {
   useEffect(() => { setLocalPort(String(config.port || 0)) }, [config.port])
 
   const liveMap = new Map(liveConnections.map((c) => [c.name, c]))
+
+  async function handleInstallPython() {
+    setPythonInstalling(true)
+    setPythonInstallLog('Checking for Homebrew...\n')
+
+    // Step 1: Check if brew exists
+    const brewCheck = await bridge.terminal.exec('/', 'which brew 2>/dev/null', 5000)
+    const hasBrew = brewCheck.exitCode === 0 && brewCheck.stdout.trim()
+
+    if (hasBrew) {
+      // Homebrew exists — install Python WITHOUT sudo (brew can't run as root)
+      setPythonInstallLog((prev) => prev + 'Homebrew found. Installing Python 3.12...\n')
+      const result = await bridge.terminal.exec('/', 'brew install python@3.12 2>&1', 300000)
+      setPythonInstallLog((prev) => prev + result.stdout + '\n' + result.stderr)
+    } else {
+      // No Homebrew — install Homebrew first (doesn't need sudo), then Python
+      setPythonInstallLog((prev) => prev + 'Homebrew not found. Installing Homebrew first...\n')
+      const brewInstall = await bridge.terminal.exec('/', '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" < /dev/null 2>&1', 300000)
+      setPythonInstallLog((prev) => prev + brewInstall.stdout + '\n' + brewInstall.stderr)
+
+      if (brewInstall.exitCode === 0) {
+        // Add brew to PATH for this session (Apple Silicon default location)
+        setPythonInstallLog((prev) => prev + '\nHomebrew installed. Now installing Python 3.12...\n')
+        const pyInstall = await bridge.terminal.exec('/', 'eval "$(/opt/homebrew/bin/brew shellenv)" && brew install python@3.12 2>&1', 300000)
+        setPythonInstallLog((prev) => prev + pyInstall.stdout + '\n' + pyInstall.stderr)
+      } else {
+        // Homebrew install needs interactive — show sudo dialog instead
+        setPythonInstallLog((prev) => prev + '\nHomebrew needs interactive install. Trying direct Python download...\n')
+        setShowPythonSudo(true)
+        setPythonInstalling(false)
+        return
+      }
+    }
+
+    // Verify Python version
+    const check = await bridge.terminal.exec('/', '/opt/homebrew/bin/python3 --version 2>&1 || python3 --version 2>&1', 5000)
+    const version = check.stdout.trim()
+    if (version.match(/Python 3\.(1[0-9]|[2-9][0-9])/)) {
+      setPythonInstallLog((prev) => prev + `\n\n${version} — installed successfully!`)
+      await checkPreflight()
+    } else {
+      setPythonInstallLog((prev) => prev + `\n\nGot ${version || 'nothing'}. Need Python 3.10+.\nTry: https://www.python.org/downloads/`)
+    }
+    setPythonInstalling(false)
+  }
+
+  async function handlePythonInstallResult(result: { stdout: string; stderr: string; exitCode: number }) {
+    // Fallback sudo install result (for xcode command line tools or direct installer)
+    setPythonInstalling(true)
+    setPythonInstallLog(result.stdout + '\n' + result.stderr)
+    await checkPreflight()
+    setPythonInstalling(false)
+  }
 
   async function handleToggle() {
     if (!workspace) return
@@ -128,44 +188,101 @@ export function RagSettings() {
     }
   }
 
+  const pythonReady = preflight?.pythonFound ?? false
+  const allReady = pythonReady // toggle enabled only when Python is found
+
   return (
     <div className="space-y-5">
-      {/* Toggle */}
+      {/* Sudo dialog for Python install */}
+      <SudoDialog
+        open={showPythonSudo}
+        onOpenChange={setShowPythonSudo}
+        title="Install Python (Command Line Tools)"
+        description="This installs Xcode Command Line Tools which includes Python. Requires your Mac password."
+        command="xcode-select --install 2>/dev/null; softwareupdate --install 'Command Line Tools for Xcode' --agree-to-license 2>/dev/null || echo 'Open the dialog that appeared to complete installation'"
+        timeoutMs={600000}
+        onResult={handlePythonInstallResult}
+      />
+
+      {/* ── System Check — always visible ──────────────────────────── */}
+      <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-2 text-xs">
+        <div className="flex items-center justify-between">
+          <p className="font-medium">System Check</p>
+          <Button variant="ghost" size="sm" onClick={() => checkPreflight()} className="h-5 text-[10px] px-1.5 gap-1">
+            <RefreshCw className="w-2.5 h-2.5" /> Recheck
+          </Button>
+        </div>
+
+        {!preflight && (
+          <div className="flex items-center gap-2 text-[var(--color-muted-foreground)]">
+            <Loader2 className="w-3 h-3 animate-spin" /> Checking system...
+          </div>
+        )}
+
+        {preflight && (
+          <>
+            {/* Python */}
+            <div className="flex items-center gap-2">
+              {preflight.pythonFound ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500 shrink-0" /> : <XCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />}
+              <span className="flex-1">{preflight.pythonFound ? preflight.pythonVersion : 'Python 3.10+ not found'}</span>
+              {!preflight.pythonFound && !pythonInstalling && (
+                <div className="flex gap-1">
+                  <Button size="sm" onClick={handleInstallPython} className="h-6 text-[10px] px-2 gap-1">
+                    <Lock className="w-2.5 h-2.5" /> Install Python
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => window.open('https://www.python.org/downloads/', '_blank')} className="h-6 text-[10px] px-1.5">
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </Button>
+                </div>
+              )}
+              {pythonInstalling && <span className="flex items-center gap-1 text-blue-500"><Loader2 className="w-3 h-3 animate-spin" /> Installing...</span>}
+            </div>
+
+            {/* Venv */}
+            <div className="flex items-center gap-2">
+              {preflight.venvReady ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500 shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 text-yellow-500 shrink-0" />}
+              <span>{preflight.venvReady ? 'Virtual environment ready' : 'Will be created when you enable RAG'}</span>
+            </div>
+
+            {/* Deps */}
+            <div className="flex items-center gap-2">
+              {preflight.depsInstalled ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500 shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 text-yellow-500 shrink-0" />}
+              <span>{preflight.depsInstalled ? 'Dependencies installed' : 'Will install when you enable RAG (~2 min)'}</span>
+            </div>
+
+            {/* Install log — auto-scroll to bottom, only show last few lines */}
+            {pythonInstallLog && (
+              <pre
+                className="text-[10px] bg-[var(--color-muted)] p-2 rounded-md overflow-auto max-h-[80px] font-mono mt-1"
+                ref={(el) => { if (el) el.scrollTop = el.scrollHeight }}
+              >
+                {pythonInstallLog.split('\n').filter((l) => l.trim() && !l.startsWith('==> New') && !l.startsWith('==> Auto') && !l.includes('outdated') && !l.includes('HOMEBREW_')).slice(-8).join('\n')}
+              </pre>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* ── Toggle — disabled until Python is ready ─────────────────── */}
       <div className="flex items-center justify-between">
         <div>
           <p className="text-sm font-medium">RAG Engine</p>
-          <p className="text-xs text-[var(--color-muted-foreground)]">Semantic search — config is per workspace</p>
+          <p className="text-xs text-[var(--color-muted-foreground)]">
+            {!allReady ? 'Install Python first to enable' : 'Semantic search — config is per workspace'}
+          </p>
         </div>
-        <button onClick={handleToggle} disabled={isStarting}
+        <button onClick={handleToggle} disabled={isStarting || !allReady}
           className={cn('relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
-            config.enabled ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-muted)]', isStarting && 'opacity-50')}>
+            config.enabled ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-muted)]',
+            (isStarting || !allReady) && 'opacity-40 cursor-not-allowed')}>
           <span className={cn('pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-lg transform transition-transform', config.enabled ? 'translate-x-4' : 'translate-x-0')} />
         </button>
       </div>
 
       {/* Status */}
-      {isStarting && <div className="flex items-center gap-2 text-xs text-blue-500 px-3 py-2 rounded-md bg-blue-500/10"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Starting...</div>}
+      {isStarting && <div className="flex items-center gap-2 text-xs text-blue-500 px-3 py-2 rounded-md bg-blue-500/10"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Starting backend (creating venv + installing deps)...</div>}
       {config.enabled && isReady && <div className="flex items-center gap-2 text-xs text-green-600 px-3 py-2 rounded-md bg-green-500/10"><CheckCircle2 className="w-3.5 h-3.5" /> Running on port {port}</div>}
-      {config.enabled && !isReady && !isStarting && <div className="flex items-center gap-2 text-xs text-red-500 px-3 py-2 rounded-md bg-red-500/10"><XCircle className="w-3.5 h-3.5" /> Failed — check Python</div>}
-
-      {/* Preflight */}
-      {!config.enabled && preflight && (
-        <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-1.5 text-xs">
-          <p className="font-medium text-[var(--color-muted-foreground)]">System Check</p>
-          <div className="flex items-center gap-2">
-            {preflight.pythonFound ? <CheckCircle2 className="w-3 h-3 text-green-500 shrink-0" /> : <XCircle className="w-3 h-3 text-red-500 shrink-0" />}
-            <span>{preflight.pythonFound ? preflight.pythonVersion : 'Python 3.10+ not found'}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            {preflight.venvReady ? <CheckCircle2 className="w-3 h-3 text-green-500 shrink-0" /> : <AlertTriangle className="w-3 h-3 text-yellow-500 shrink-0" />}
-            <span>{preflight.venvReady ? 'Venv ready' : 'Created on first enable'}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            {preflight.depsInstalled ? <CheckCircle2 className="w-3 h-3 text-green-500 shrink-0" /> : <AlertTriangle className="w-3 h-3 text-yellow-500 shrink-0" />}
-            <span>{preflight.depsInstalled ? 'Deps installed' : 'Installed on first enable (~1 min)'}</span>
-          </div>
-        </div>
-      )}
+      {config.enabled && !isReady && !isStarting && <div className="flex items-center gap-2 text-xs text-red-500 px-3 py-2 rounded-md bg-red-500/10"><XCircle className="w-3.5 h-3.5" /> Failed to start</div>}
 
       {/* Port */}
       <div className="space-y-1.5">

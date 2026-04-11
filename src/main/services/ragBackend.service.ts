@@ -44,9 +44,33 @@ function getVenvPython(): string {
 
 /**
  * Find a working system Python 3 interpreter (>= 3.10).
+ * Checks Homebrew paths, versioned binaries, and standard locations.
  */
 function findSystemPython(): string | null {
-  const candidates = ['python3', 'python']
+  const candidates = [
+    // Homebrew Apple Silicon
+    '/opt/homebrew/bin/python3.12',
+    '/opt/homebrew/bin/python3.13',
+    '/opt/homebrew/bin/python3.14',
+    '/opt/homebrew/bin/python3.11',
+    '/opt/homebrew/bin/python3.10',
+    '/opt/homebrew/bin/python3',
+    // Homebrew Intel
+    '/usr/local/bin/python3.12',
+    '/usr/local/bin/python3.13',
+    '/usr/local/bin/python3.14',
+    '/usr/local/bin/python3.11',
+    '/usr/local/bin/python3.10',
+    '/usr/local/bin/python3',
+    // System / PATH
+    'python3.12',
+    'python3.13',
+    'python3.14',
+    'python3.11',
+    'python3.10',
+    'python3',
+    'python',
+  ]
   for (const cmd of candidates) {
     try {
       const version = execSync(`${cmd} --version 2>&1`, { encoding: 'utf-8', timeout: 5000 }).trim()
@@ -54,9 +78,9 @@ function findSystemPython(): string | null {
       if (match) {
         const major = parseInt(match[1], 10)
         const minor = parseInt(match[2], 10)
-        if (major === 3 && minor >= 10) return cmd
-        if (major === 3) {
-          console.log(`[rag-backend] Found ${version} but need >= 3.10`)
+        if (major === 3 && minor >= 10) {
+          console.log(`[rag-backend] Found ${version} at ${cmd}`)
+          return cmd
         }
       }
     } catch { /* not found */ }
