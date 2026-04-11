@@ -91,6 +91,10 @@ export const bridge = {
       invoke<{ stdout: string; stderr: string; exitCode: number; durationMs: number }>(
         IPC.TERMINAL_EXEC, { workspacePath, command, timeoutMs }
       ),
+    sudo: (workspacePath: string, command: string, password: string, timeoutMs?: number) =>
+      invoke<{ stdout: string; stderr: string; exitCode: number; durationMs: number }>(
+        IPC.TERMINAL_SUDO, { workspacePath, command, password, timeoutMs }
+      ),
   },
 
   scrape: {

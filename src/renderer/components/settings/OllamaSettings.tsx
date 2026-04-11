@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Download, Trash2, Loader2, CheckCircle2, XCircle, Cpu, Wand2, RefreshCw, Terminal, ExternalLink } from 'lucide-react'
+import { Download, Trash2, Loader2, CheckCircle2, XCircle, Cpu, Wand2, RefreshCw, Lock, ExternalLink } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
+import { SudoDialog } from '../ui/SudoDialog'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { bridge } from '../../bridge/electron'
 import {
@@ -42,6 +43,12 @@ export function OllamaSettings() {
   const [running, setRunning] = useState(false)
   const [models, setModels] = useState<OllamaModel[]>([])
   const [installLog, setInstallLog] = useState('')
+
+  // Sudo dialog
+  const [showSudo, setShowSudo] = useState(false)
+  const [sudoCommand, setSudoCommand] = useState('')
+  const [sudoTitle, setSudoTitle] = useState('')
+  const [sudoDesc, setSudoDesc] = useState('')
 
   // Pull state
   const [pullingModel, setPullingModel] = useState<string | null>(null)
@@ -101,44 +108,36 @@ export function OllamaSettings() {
 
   useEffect(() => { checkOllama() }, [checkOllama])
 
-  async function handleInstallOllama() {
-    setStep('installing')
-    setInstallLog('Downloading and installing Ollama...\n')
-    try {
-      // macOS: use the official install script
-      const result = await bridge.terminal.exec('/', 'curl -fsSL https://ollama.com/install.sh | sh', 180000)
-      setInstallLog((prev) => prev + result.stdout + '\n' + result.stderr)
+  function handleInstallOllama() {
+    // Open sudo dialog — the install script needs elevated privileges
+    setSudoTitle('Install Ollama')
+    setSudoDesc('The Ollama installer needs your password to install to /Applications and set up the PATH.')
+    setSudoCommand('curl -fsSL https://ollama.com/install.sh | sh')
+    setShowSudo(true)
+  }
 
-      // The script may "fail" on the sudo PATH step but still install to /Applications
-      // Check if Ollama.app exists regardless of exit code
-      const checkResult = await bridge.terminal.exec('/', 'test -d /Applications/Ollama.app && echo "installed"', 5000)
-      if (checkResult.stdout.includes('installed')) {
-        setInstallLog((prev) => prev + '\nOllama installed to /Applications! Starting...\n')
-        setStep('starting')
-        bridge.terminal.exec('/', 'open -a Ollama', 5000).catch(() => {})
-        for (let i = 0; i < 10; i++) {
-          await new Promise((r) => setTimeout(r, 2000))
-          const nowRunning = await isOllamaRunning()
-          if (nowRunning) {
-            await checkOllama()
-            return
-          }
+  async function handleSudoResult(result: { stdout: string; stderr: string; exitCode: number }) {
+    setInstallLog(result.stdout + '\n' + result.stderr)
+
+    // Check if Ollama was installed regardless of exit code
+    setStep('installing')
+    const checkResult = await bridge.terminal.exec('/', 'test -d /Applications/Ollama.app && echo "installed" || which ollama 2>/dev/null', 5000)
+    if (checkResult.stdout.includes('installed') || checkResult.stdout.includes('ollama')) {
+      setInstallLog((prev) => prev + '\nInstalled! Starting Ollama...\n')
+      setStep('starting')
+      bridge.terminal.exec('/', 'open -a Ollama 2>/dev/null || ollama serve &', 5000).catch(() => {})
+      for (let i = 0; i < 10; i++) {
+        await new Promise((r) => setTimeout(r, 2000))
+        const nowRunning = await isOllamaRunning()
+        if (nowRunning) {
+          await checkOllama()
+          return
         }
-        // Still not running — let user know to open manually
-        setInstallLog((prev) => prev + '\nInstalled! Open Ollama.app from Applications to start.')
-        setStep('not-installed')
-      } else if (result.exitCode === 0) {
-        setInstallLog((prev) => prev + '\nInstalled! Starting...\n')
-        setStep('starting')
-        bridge.terminal.exec('/', 'ollama serve &', 5000).catch(() => {})
-        await new Promise((r) => setTimeout(r, 3000))
-        await checkOllama()
-      } else {
-        setInstallLog((prev) => prev + '\nInstall failed. Try: https://ollama.com/download')
-        setStep('not-installed')
       }
-    } catch (err) {
-      setInstallLog((prev) => prev + `\nError: ${err instanceof Error ? err.message : String(err)}`)
+      setInstallLog((prev) => prev + '\nInstalled! Open Ollama from Applications.')
+      await checkOllama()
+    } else {
+      setInstallLog((prev) => prev + '\nInstall may have failed. Try: https://ollama.com/download')
       setStep('not-installed')
     }
   }
@@ -196,6 +195,17 @@ export function OllamaSettings() {
 
   return (
     <div className="space-y-5">
+      {/* Sudo password dialog */}
+      <SudoDialog
+        open={showSudo}
+        onOpenChange={setShowSudo}
+        title={sudoTitle}
+        description={sudoDesc}
+        command={sudoCommand}
+        timeoutMs={180000}
+        onResult={handleSudoResult}
+      />
+
       {/* ── Step: Checking ──────────────────────────────────────────── */}
       {step === 'checking' && (
         <div className="flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
@@ -215,7 +225,7 @@ export function OllamaSettings() {
           </p>
           <div className="flex gap-2">
             <Button onClick={handleInstallOllama} className="gap-1.5">
-              <Download className="w-3.5 h-3.5" /> Auto-Install Ollama
+              <Lock className="w-3.5 h-3.5" /> Install Ollama (requires password)
             </Button>
             <Button variant="outline" size="sm" onClick={() => window.open('https://ollama.com/download', '_blank')} className="gap-1">
               <ExternalLink className="w-3 h-3" /> Manual Install

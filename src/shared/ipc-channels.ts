@@ -62,6 +62,7 @@ export const IPC = {
 
   // Terminal
   TERMINAL_EXEC: 'terminal:exec',
+  TERMINAL_SUDO: 'terminal:sudo',
 
   // Export
   EXPORT_MARKDOWN: 'export:markdown',

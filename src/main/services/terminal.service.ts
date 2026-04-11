@@ -1,4 +1,4 @@
-import { exec } from 'node:child_process'
+import { exec, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 
 const execAsync = promisify(exec)
@@ -36,4 +36,45 @@ export async function runCommand(
       durationMs: Date.now() - start,
     }
   }
+}
+
+/**
+ * Run a command with sudo, piping the password via stdin.
+ * The password is never logged or stored beyond this call.
+ */
+export function runSudoCommand(
+  workspacePath: string,
+  command: string,
+  password: string,
+  timeoutMs = 60_000
+): Promise<TerminalResult> {
+  return new Promise((resolve) => {
+    const start = Date.now()
+    const shell = process.platform === 'win32' ? 'cmd.exe' : (process.env['SHELL'] || '/bin/bash')
+    const child = spawn(shell, ['-c', `echo '${password.replace(/'/g, "'\\''")}' | sudo -S ${command}`], {
+      cwd: workspacePath,
+      timeout: timeoutMs,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+
+    let stdout = ''
+    let stderr = ''
+
+    child.stdout?.on('data', (data: Buffer) => { stdout += data.toString() })
+    child.stderr?.on('data', (data: Buffer) => {
+      const text = data.toString()
+      // Filter out the sudo password prompt from stderr
+      if (!text.includes('Password:') && !text.includes('password for')) {
+        stderr += text
+      }
+    })
+
+    child.on('close', (code) => {
+      resolve({ stdout, stderr, exitCode: code ?? 1, durationMs: Date.now() - start })
+    })
+
+    child.on('error', (err) => {
+      resolve({ stdout, stderr: err.message, exitCode: 1, durationMs: Date.now() - start })
+    })
+  })
 }
