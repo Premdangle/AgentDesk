@@ -1,366 +1,265 @@
 # AgentDesk Installation Guide
 
+For macOS with Apple Silicon (M1 / M2 / M3 / M4)
+
 ---
 
 ## System Requirements
 
-| Requirement | Minimum | Recommended |
+| | Minimum | Recommended |
 | --- | --- | --- |
 | **macOS** | 12 Monterey | 14 Sonoma+ |
-| **CPU** | Apple Silicon or Intel x64 | Apple Silicon (M1+) |
+| **Chip** | M1 | M2+ |
 | **RAM** | 8 GB | 16 GB (for local models) |
-| **Disk** | 500 MB (app only) | 10 GB (with Ollama models) |
-| **Node.js** | 18+ (dev only) | 22+ |
-| **Python** | 3.10+ (for RAG engine) | 3.12+ |
+| **Disk** | 500 MB | 10 GB (with Ollama models) |
 
 ---
 
-## Option 1: Install from DMG (Recommended)
+## Install from DMG
 
-### Download
-Get the latest release from the `dist/` folder after building, or from the releases page:
-
-- **Apple Silicon (M1/M2/M3/M4)**: `AgentDesk-1.0.0-arm64.dmg`
-- **Intel Mac**: `AgentDesk-1.0.0.dmg`
-
-### Install
-1. Double-click the `.dmg` file
-2. Drag **AgentDesk** to the **Applications** folder
+1. Download `AgentDesk-1.0.0-arm64.dmg`
+2. Double-click → drag **AgentDesk** to **Applications**
 3. Eject the disk image
 
-### First Launch
-macOS will block unsigned apps. To open:
+### First Launch (Gatekeeper)
 
-**Method 1** (right-click):
-1. Right-click AgentDesk in Applications
-2. Click **Open**
-3. Click **Open** in the dialog
+The app is unsigned. macOS will block it. Fix:
 
-**Method 2** (terminal):
 ```bash
 xattr -cr /Applications/AgentDesk.app
 ```
 
-**Method 3** (System Settings):
-1. Open System Settings → Privacy & Security
-2. Scroll to "AgentDesk was blocked"
-3. Click **Open Anyway**
+Or: right-click AgentDesk in Applications → **Open** → click **Open** in the dialog.
 
 ---
 
-## Option 2: Install from ZIP (Portable)
+## Install from ZIP (Portable)
 
-1. Download `AgentDesk-1.0.0-arm64-mac.zip` or `AgentDesk-1.0.0-mac.zip`
+1. Download `AgentDesk-1.0.0-arm64-mac.zip`
 2. Unzip
-3. Move `AgentDesk.app` to Applications (or run from anywhere)
-4. Follow the "First Launch" steps above
+3. Move `AgentDesk.app` anywhere you want
+4. Run `xattr -cr` on it before first launch
 
 ---
 
-## Option 3: Build from Source (Development)
+## Build from Source
 
 ### Prerequisites
 
 ```bash
-# Install Node.js (via Homebrew)
-brew install node
+# Install Homebrew (if not installed)
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
-# Or use nvm
-curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.0/install.sh | bash
-nvm install 22
+# Install Node.js
+brew install node
 ```
 
-### Clone & Install
+### Build
 
 ```bash
 git clone https://github.com/your-repo/AgentDesk.git
 cd AgentDesk
 npm install --legacy-peer-deps
+npm run build
+npm run dist:mac
 ```
 
-> **Note**: `--legacy-peer-deps` is required due to peer dependency conflicts between packages.
+Installer output: `dist/AgentDesk-1.0.0-arm64.dmg`
 
-### Run in Development
+### Development Mode
 
 ```bash
 npm run dev
 ```
 
-This starts the Electron app with hot reload. Changes to renderer code update instantly; main process changes require restart.
-
-### Build for Production
-
-```bash
-# Compile TypeScript
-npm run build
-
-# Package macOS installers
-npm run dist:mac
-```
-
-Output in `dist/`:
-```
-dist/
-├── AgentDesk-1.0.0-arm64.dmg       # Apple Silicon installer
-├── AgentDesk-1.0.0.dmg             # Intel installer
-├── AgentDesk-1.0.0-arm64-mac.zip   # Apple Silicon portable
-└── AgentDesk-1.0.0-mac.zip         # Intel portable
-```
+Hot reload — edit code, see changes instantly.
 
 ---
 
-## Setting Up API Keys
+## Setup API Keys
 
-AgentDesk supports 6 AI providers. You need at least one API key to start chatting.
+You need at least one key to start chatting.
 
-### Quick Setup (pick one)
-
-| Provider | Free tier? | Get key |
+| Provider | Free? | Get key |
 | --- | --- | --- |
-| **Anthropic** | No (pay-as-you-go) | [console.anthropic.com](https://console.anthropic.com/account/keys) |
+| **Gemini** | Yes — generous free tier | [aistudio.google.com](https://aistudio.google.com/apikey) |
+| **Groq** | Yes — free, rate limited | [console.groq.com](https://console.groq.com/keys) |
+| **Anthropic** | No — pay per use | [console.anthropic.com](https://console.anthropic.com/account/keys) |
 | **OpenAI** | $5 credit for new accounts | [platform.openai.com](https://platform.openai.com/api-keys) |
-| **Google Gemini** | Yes (generous free tier) | [aistudio.google.com](https://aistudio.google.com/apikey) |
-| **Groq** | Yes (free, rate limited) | [console.groq.com](https://console.groq.com/keys) |
-| **Mistral** | Pay-as-you-go | [console.mistral.ai](https://console.mistral.ai/api-keys) |
-| **Ollama** | Free (runs locally) | No key needed |
+| **Mistral** | Pay per use | [console.mistral.ai](https://console.mistral.ai/api-keys) |
+| **Ollama** | Free — runs on your Mac | No key needed |
 
-### Adding a Key
-
-1. Open AgentDesk
-2. Open any workspace folder
-3. Click **Settings** in the sidebar
-4. Go to **API Keys** tab
-5. Paste your key next to the provider → click **Save**
-
-Keys are encrypted with AES-256-GCM and stored in `.agentdesk/config.json`. They're tied to your machine — moving the workspace to another computer requires re-entering keys.
+**Add a key:** Settings → API Keys → paste → Save
 
 ---
 
-## Setting Up Ollama (Local Models)
+## Setup Ollama (Local Models)
 
-Ollama lets you run models on your own hardware — no API key, no internet, full privacy.
+Run AI on your Mac — no API key, no internet, full privacy. M-series chips run models fast.
 
-### Automatic Install
+### Install
 
-1. Open **Settings → Ollama**
+**From AgentDesk:**
+1. Settings → Ollama
 2. Click **Install Ollama (requires password)**
-3. Enter your macOS password in the dialog
-4. Wait for download + install (~1 min)
-5. Ollama starts automatically
+3. Enter your Mac password
+4. Wait ~1 min
 
-### Manual Install
-
+**Or from terminal:**
 ```bash
-# Option A: Homebrew
 brew install ollama
-
-# Option B: Official installer
-curl -fsSL https://ollama.com/install.sh | sh
-
-# Option C: Download from website
-# https://ollama.com/download
 ```
 
-### Start Ollama
+**Or download:** [ollama.com/download/mac](https://ollama.com/download/mac)
+
+### Start
 
 ```bash
-# Run in terminal
 ollama serve
-
-# Or open the macOS app
-open -a Ollama
 ```
 
-### Pull Models
+Or just open **Ollama.app** from Applications — it runs in the menu bar.
 
-From AgentDesk:
-1. Go to **Settings → Ollama**
-2. Click **Pull** next to any model in the catalog
+### Pull a Model
 
-From terminal:
+**From AgentDesk:** Settings → Ollama → click **Pull** next to any model
+
+**Or terminal:**
 ```bash
-ollama pull llama3.2        # 2B, fast
-ollama pull llama3.1        # 8B, strong
-ollama pull codellama       # 7B, code focused
-ollama pull deepseek-coder-v2  # 16B, best coding
+ollama pull llama3.2          # 2B — fast, 1.3 GB
+ollama pull llama3.1          # 8B — strong, 4.7 GB
+ollama pull codellama         # 7B — code, 3.8 GB
+ollama pull deepseek-coder-v2 # 16B — best code, 8.9 GB
+ollama pull qwen2.5-coder     # 7B — code+chat, 4.7 GB
 ```
 
-### Verify
+### Performance on Apple Silicon
 
-```bash
-ollama list    # Should show your downloaded models
-```
+| Model | M1 (8GB) | M2 Pro (16GB) | M3 Max (36GB) |
+| --- | --- | --- | --- |
+| Llama 3.2 (2B) | ~30 tok/s | ~50 tok/s | ~80 tok/s |
+| Llama 3.1 (8B) | ~15 tok/s | ~30 tok/s | ~50 tok/s |
+| DeepSeek V2 (16B) | Slow/OOM | ~15 tok/s | ~30 tok/s |
 
-Then select an Ollama model in the AgentDesk chat model dropdown.
+8GB Macs: stick to 2B-7B models. 16GB+: can run 8B-16B comfortably.
 
 ---
 
-## Setting Up the RAG Engine
+## Setup RAG Engine
 
-The RAG engine provides semantic search across your codebase. It runs as a Python subprocess.
+Semantic search across your codebase — finds relevant code and injects it into every chat.
 
 ### Prerequisites
 
 ```bash
-# Check Python version (need 3.10+)
-python3 --version
+# Check Python
+python3 --version    # Need 3.10+
 
-# If not installed:
+# If not installed
 brew install python@3.12
-# Or download from https://www.python.org/downloads/
 ```
-
-### Enable RAG
-
-1. Toggle **RAG Engine** ON in the sidebar
-2. First run automatically:
-   - Creates a Python virtual environment in `backend/.venv/`
-   - Installs dependencies (FastAPI, ChromaDB, sentence-transformers, etc.)
-   - Downloads the embedding model (~80 MB, one-time)
-   - Starts the backend server
-3. Wait ~2-3 minutes for first setup
-
-### Verify
-
-- Sidebar shows green "RAG Engine" toggle
-- Settings → RAG Engine shows "Running on port XXXX"
-- Send a chat message — should see "RAG active" indicator
-
-### Configure Port
-
-By default, RAG uses an auto-assigned port. To set a fixed port:
-1. Go to **Settings → RAG Engine**
-2. Enter a port number (e.g. 8080)
-3. Click **Save**
-4. Toggle OFF then ON to apply
-
-### Add External Databases
-
-Settings → RAG Engine → **Add Connection**:
-
-| Provider | URL Example | API Key |
-| --- | --- | --- |
-| ChromaDB Embedded | (none needed) | No |
-| ChromaDB Remote | `http://localhost:8000` | Optional |
-| Pinecone | `https://my-index.svc.pinecone.io` | Yes |
-| Qdrant | `http://localhost:6333` | Optional |
-| Weaviate | `http://localhost:8080` | Optional |
-
-Multiple databases can run simultaneously — search queries all of them in parallel.
-
----
-
-## Setting Up Training Data Collection
 
 ### Enable
 
-Toggle **Training** ON in the sidebar (purple icon).
+1. Toggle **RAG Engine** ON in the sidebar
+2. First time: creates venv + installs deps (~2-3 min)
+3. Downloads sentence-transformers model (~80 MB, one-time)
+4. Auto-syncs your workspace
 
-### What Happens
+### What It Does
 
-Every chat exchange is automatically saved:
-1. **JSONL** → `.agentdesk/training/{agent}-{date}.jsonl` (OpenAI format)
-2. **Memory MD** → `.agentdesk/agents/{agent}-memory.md`
-3. **Vector DB** → embedded and written to all RAG connections (if RAG is ON)
+Every message automatically:
+1. Embeds your question (locally, no API call)
+2. Searches your codebase (BM25 keywords + semantic vectors)
+3. Injects the most relevant files/snippets into the AI prompt
 
-### Create Custom Ollama Model
+### Add External Vector DBs (Optional)
 
-1. Chat with agents to build up training data
-2. Go to **Settings → Ollama → Train from Data**
-3. Enter a model name
-4. Select a base model
-5. Click **Create Model**
+Settings → RAG Engine → **Add Connection**
 
-This creates a custom Ollama model with your project knowledge baked into the system prompt.
+| DB | Setup | Good for |
+| --- | --- | --- |
+| ChromaDB Embedded | Nothing — auto-created | Default, zero config |
+| Pinecone | Cloud URL + API key | Large persistent indexes |
+| Qdrant | `docker run qdrant/qdrant` | Self-hosted, fast |
+| Weaviate | `docker run weaviate` | GraphQL queries |
 
----
-
-## Project Structure
-
-After opening a workspace, AgentDesk creates:
-
-```
-your-project/
-├── .agentdesk/
-│   ├── config.json              # Settings + encrypted API keys
-│   ├── instructions.md          # Project-wide AI instructions
-│   ├── audit.log                # Action audit trail
-│   ├── agents/
-│   │   ├── {name}.json          # Agent config + chat history
-│   │   ├── {name}-context/      # Per-agent context files
-│   │   ├── {name}-memory.json   # Persistent memory
-│   │   └── {name}-memory.md     # Memory export (when training ON)
-│   ├── context/                 # Global context files (all agents)
-│   ├── index/
-│   │   ├── files.json           # File index + text cache
-│   │   └── search.json          # Full-text search index
-│   ├── versions/
-│   │   └── {path}/{ts}.bak      # File version backups
-│   ├── tasks/
-│   │   └── {id}.json            # Background task definitions
-│   ├── training/
-│   │   └── {agent}-{date}.jsonl # Training data (OpenAI format)
-│   ├── usage/
-│   │   └── {date}.json          # Daily token/cost tracking
-│   ├── tools/
-│   │   └── {name}.json          # Custom tool definitions
-│   ├── plugins/
-│   │   └── {name}/              # Installed plugins
-│   ├── chromadb/                # Local ChromaDB vector storage
-│   ├── rag/
-│   │   ├── connections.json     # RAG DB connection configs
-│   │   ├── bm25_corpus.json     # BM25 keyword index
-│   │   └── file_meta.json       # Indexer file metadata
-│   ├── team.json                # Team members + RBAC
-│   └── integrations.json        # External service connections
-├── src/                         # Your project files
-└── ...
-```
+You can use multiple simultaneously.
 
 ---
 
-## Updating
+## Setup Training Mode
 
-### From DMG
-Download the new `.dmg`, drag to Applications, replace the existing app.
+Collect chat data for fine-tuning models.
 
-### From Source
-```bash
-git pull
-npm install --legacy-peer-deps
-npm run build
-```
+1. Toggle **Training** ON in sidebar (purple icon)
+2. Chat normally — every exchange is saved
+3. Data goes to `.agentdesk/training/` as JSONL
 
-### RAG Backend
-After updating, the RAG backend may need to reinstall dependencies:
-1. Toggle RAG Engine OFF
-2. Delete `backend/.venv/` (optional — forces clean reinstall)
-3. Toggle RAG Engine ON
+### Create a Custom Local Model
+
+1. Chat with agents to build training data
+2. Settings → Ollama → **Train from Data**
+3. Pick a base model + name
+4. Creates a custom Ollama model with your project knowledge
 
 ---
 
-## Uninstalling
+## Quick Start (5 minutes)
 
-### App
-1. Quit AgentDesk
-2. Delete from Applications: `/Applications/AgentDesk.app`
-
-### Workspace Data
-Delete the `.agentdesk/` folder from each workspace:
 ```bash
-rm -rf /path/to/your-project/.agentdesk
+# 1. Install (if building from source)
+git clone https://github.com/your-repo/AgentDesk.git
+cd AgentDesk && npm install --legacy-peer-deps && npm run dev
+
+# 2. Or just open the .dmg and drag to Applications
+
+# 3. Launch AgentDesk
+
+# 4. Open a project folder
+
+# 5. Settings → API Keys → add Gemini key (free)
+#    Or: install Ollama for fully local AI
+
+# 6. Create an agent → start chatting
 ```
 
-### Ollama (if installed)
-```bash
-# Remove Ollama app
-rm -rf /Applications/Ollama.app
-# Remove models
-rm -rf ~/.ollama
+---
+
+## File Locations
+
+```
+~/Applications/AgentDesk.app       # The app
+
+your-project/.agentdesk/           # Per-workspace data
+├── config.json                    # Settings + encrypted keys
+├── instructions.md                # Project instructions
+├── agents/                        # Agent configs + history + memory
+├── training/                      # Training JSONL files
+├── chromadb/                      # Local vector DB
+├── index/                         # Search indexes
+├── versions/                      # File backups
+└── rag/                           # RAG engine configs
+
+backend/.venv/                     # Python virtual environment (auto-created)
+~/.ollama/                         # Ollama model storage
 ```
 
-### Python venv
+---
+
+## Uninstall
+
 ```bash
+# Remove app
+rm -rf /Applications/AgentDesk.app
+
+# Remove workspace data (per project)
+rm -rf /path/to/project/.agentdesk
+
+# Remove Ollama + models (optional)
+rm -rf /Applications/Ollama.app ~/.ollama
+
+# Remove Python venv (if built from source)
 rm -rf /path/to/AgentDesk/backend/.venv
 ```
 
@@ -368,42 +267,14 @@ rm -rf /path/to/AgentDesk/backend/.venv
 
 ## Troubleshooting
 
-### App won't open
-```bash
-xattr -cr /Applications/AgentDesk.app
-```
-
-### "No API key configured"
-Settings → API Keys → paste key → Save
-
-### RAG engine timeout
-- Ensure Python 3.10+ is installed
-- First run installs ~500MB of dependencies — be patient
-- Check terminal: `python3 --version`
-
-### Ollama "Not Found" after install
-- The installer may need a password for PATH setup
-- Try: `open -a Ollama` or `/Applications/Ollama.app/Contents/Resources/ollama serve`
-
-### Ollama model won't download
-- Ensure enough disk space (models are 2-16 GB)
-- Check internet connection
-- Try from terminal: `ollama pull llama3.2`
-
-### Agent creates empty files
-- Restart the app (`Cmd+Q` → reopen)
-- The AI may need more context — try being more specific in your prompt
-
-### Monaco editor blank
-- Restart the app
-- Monaco loads lazily — first open may take a moment
-
-### Chat hangs
-- Check API key is valid with credits
-- RAG search has a 10s timeout — if backend died, chat continues without RAG
-- Try `/clear` to start fresh
-
-### High memory usage
-- Each Ollama model uses 2-16 GB RAM
-- ChromaDB grows with indexed files
-- Close unused agents to reduce history in memory
+| Problem | Fix |
+| --- | --- |
+| App won't open | `xattr -cr /Applications/AgentDesk.app` |
+| "No API key" | Settings → API Keys → add one |
+| RAG won't start | Need Python 3.10+: `brew install python@3.12` |
+| RAG first run slow | Normal — installing ~500MB deps. Wait 2-3 min. |
+| Ollama not found after install | Run `open -a Ollama` or restart the app |
+| Model too slow | Use smaller model (2B-7B) on 8GB Mac |
+| Chat hangs | Check API key has credits. Try `/clear`. |
+| Empty files from agent | Restart app. Known issue with some models. |
+| Monaco editor blank | Restart app. Loads lazily on first open. |
