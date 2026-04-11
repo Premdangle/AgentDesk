@@ -35,11 +35,11 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   const [newFileName, setNewFileName] = useState('')
   const [trainingEnabled, setTrainingEnabled] = useState(false)
 
-  // Load RAG config + training state when workspace changes
+  // Load RAG config on workspace change. Training always starts OFF.
   useEffect(() => {
     if (workspace) {
       loadRagConfig(workspace.path)
-      bridge.training.enabled(workspace.path).then(setTrainingEnabled).catch(() => {})
+      setTrainingEnabled(false)
     }
   }, [workspace, loadRagConfig])
 

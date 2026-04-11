@@ -55,11 +55,12 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
 
   async function handleModelChange(modelId: string) {
     if (!workspace || !activeAgent) return
+    // Check static providers first, then fall back to Ollama for unknown models
     const newProvider = PROVIDERS.find((p) => p.models.some((m) => m.id === modelId))
-    if (!newProvider) return
+    const providerId = newProvider?.id ?? 'ollama' // If not in static list, it's an Ollama model
     await updateAgent(workspace.path, activeAgent.name, {
       modelId,
-      providerId: newProvider.id,
+      providerId,
     })
   }
 

@@ -10,12 +10,144 @@ import { RagSettings } from './RagSettings'
 import { OllamaSettings } from './OllamaSettings'
 import type { ProviderId } from '../../types/provider'
 import { bridge } from '../../bridge/electron'
+import { uploadTrainingFile, createFineTuneJob, listFineTuneJobs, FINE_TUNE_BASE_MODELS, type FineTuneJob } from '../../services/fineTune'
 
 type Tab = 'keys' | 'rag' | 'ollama' | 'appearance'
 
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
+}
+
+function TrainingDataPanel({ stats, onClear, workspacePath }: {
+  stats: { totalExamples: number; totalSizeBytes: number }
+  onClear: () => void
+  workspacePath: string | null
+}) {
+  const { getDecryptedKey } = useSettingsStore()
+  const [exporting, setExporting] = useState(false)
+  const [exportResult, setExportResult] = useState('')
+  const [fineTuning, setFineTuning] = useState(false)
+  const [ftStatus, setFtStatus] = useState('')
+  const [ftModel, setFtModel] = useState(FINE_TUNE_BASE_MODELS[0].id)
+  const [ftJobs, setFtJobs] = useState<FineTuneJob[]>([])
+
+  async function handleExport() {
+    if (!workspacePath) return
+    setExporting(true)
+    try {
+      const result = await bridge.training.exportBundle(workspacePath)
+      setExportResult(`Exported ${result.totalExamples} examples to .agentdesk/training-export/`)
+    } catch (err) {
+      setExportResult(`Error: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    setExporting(false)
+    setTimeout(() => setExportResult(''), 5000)
+  }
+
+  async function handleFineTune() {
+    if (!workspacePath) return
+    setFineTuning(true)
+    setFtStatus('Exporting training data...')
+    try {
+      // 1. Export bundle
+      const bundle = await bridge.training.exportBundle(workspacePath)
+      if (bundle.totalExamples < 10) {
+        setFtStatus('Need at least 10 training examples. Chat more first.')
+        setFineTuning(false)
+        return
+      }
+
+      // 2. Read the merged JSONL
+      setFtStatus('Reading training file...')
+      const file = await bridge.files.read(workspacePath, '.agentdesk/training-export/train.jsonl')
+
+      // 3. Get OpenAI key
+      setFtStatus('Uploading to OpenAI...')
+      const apiKey = await getDecryptedKey(workspacePath, 'openai' as ProviderId)
+      if (!apiKey) {
+        setFtStatus('No OpenAI API key. Add one in API Keys tab.')
+        setFineTuning(false)
+        return
+      }
+
+      // 4. Upload file
+      const fileId = await uploadTrainingFile(apiKey, file.content)
+      setFtStatus(`File uploaded (${fileId}). Creating fine-tune job...`)
+
+      // 5. Create job
+      const job = await createFineTuneJob(apiKey, fileId, ftModel, 'agentdesk')
+      setFtStatus(`Job created: ${job.id} (${job.status}). Check back in ~10-30 min.`)
+
+      // 6. Refresh jobs list
+      const jobs = await listFineTuneJobs(apiKey)
+      setFtJobs(jobs)
+    } catch (err) {
+      setFtStatus(`Error: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    setFineTuning(false)
+  }
+
+  // Load existing fine-tune jobs
+  useEffect(() => {
+    if (!workspacePath) return
+    getDecryptedKey(workspacePath, 'openai' as ProviderId).then(async (key) => {
+      if (!key) return
+      try {
+        const jobs = await listFineTuneJobs(key, 5)
+        setFtJobs(jobs)
+      } catch { /* ok */ }
+    }).catch(() => {})
+  }, [workspacePath, getDecryptedKey])
+
+  return (
+    <div className="rounded-md bg-[var(--color-muted)]/30 p-3 text-xs space-y-3">
+      {/* Stats */}
+      <div className="flex items-center justify-between">
+        <div>
+          <p><span className="font-medium">{stats.totalExamples}</span> training examples</p>
+          <p className="text-[var(--color-muted-foreground)]">{(stats.totalSizeBytes / 1024).toFixed(1)} KB</p>
+        </div>
+        <div className="flex gap-1">
+          <Button size="sm" variant="outline" className="text-[10px] h-6 px-2" onClick={handleExport} disabled={exporting}>
+            {exporting ? 'Exporting...' : 'Export Bundle'}
+          </Button>
+          <Button size="sm" variant="outline" className="text-[10px] h-6 px-2 text-red-400" onClick={onClear}>Clear</Button>
+        </div>
+      </div>
+      {exportResult && <p className="text-[10px] text-green-500">{exportResult}</p>}
+
+      {/* OpenAI Fine-Tune */}
+      <div className="border-t border-[var(--color-border)] pt-2">
+        <p className="font-medium mb-1">Fine-Tune on OpenAI</p>
+        <p className="text-[var(--color-muted-foreground)] mb-2">Upload your training data and create a custom GPT model.</p>
+        <div className="flex gap-2 items-end">
+          <select value={ftModel} onChange={(e) => setFtModel(e.target.value)} className="flex-1 text-[10px] bg-transparent border border-[var(--color-border)] rounded px-1.5 py-1">
+            {FINE_TUNE_BASE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name} — {m.cost}</option>)}
+          </select>
+          <Button size="sm" className="text-[10px] h-6 px-2" onClick={handleFineTune} disabled={fineTuning || stats.totalExamples < 10}>
+            {fineTuning ? 'Working...' : 'Fine-Tune'}
+          </Button>
+        </div>
+        {stats.totalExamples < 10 && <p className="text-[10px] text-yellow-500 mt-1">Need at least 10 examples (have {stats.totalExamples})</p>}
+        {ftStatus && <p className="text-[10px] text-blue-500 mt-1">{ftStatus}</p>}
+      </div>
+
+      {/* Recent fine-tune jobs */}
+      {ftJobs.length > 0 && (
+        <div className="border-t border-[var(--color-border)] pt-2">
+          <p className="font-medium mb-1">Recent Fine-Tune Jobs</p>
+          {ftJobs.slice(0, 3).map((job) => (
+            <div key={job.id} className="flex items-center gap-2 py-1">
+              <span className={`w-1.5 h-1.5 rounded-full ${job.status === 'succeeded' ? 'bg-green-500' : job.status === 'failed' ? 'bg-red-500' : 'bg-yellow-500 animate-pulse'}`} />
+              <span className="truncate flex-1">{job.fine_tuned_model || job.model}</span>
+              <span className="text-[var(--color-muted-foreground)]">{job.status}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function SettingsSheet({ open, onOpenChange }: Props) {
@@ -146,15 +278,8 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                     }`} />
                   </button>
                 </div>
-                {trainingEnabled && trainingStats && (
-                  <div className="rounded-md bg-[var(--color-muted)]/30 p-3 text-xs space-y-1">
-                    <p><span className="font-medium">{trainingStats.totalExamples}</span> training examples collected</p>
-                    <p><span className="font-medium">{(trainingStats.totalSizeBytes / 1024).toFixed(1)} KB</span> total size</p>
-                    <p className="text-[var(--color-muted-foreground)]">Saved to .agentdesk/training/ in OpenAI fine-tuning JSONL format</p>
-                    <div className="flex gap-2 mt-2">
-                      <Button size="sm" variant="outline" className="text-xs h-7" onClick={clearTraining}>Clear Training Data</Button>
-                    </div>
-                  </div>
+                {trainingStats && trainingStats.totalExamples > 0 && (
+                  <TrainingDataPanel stats={trainingStats} onClear={clearTraining} workspacePath={workspace?.path ?? null} />
                 )}
               </div>
             </section>

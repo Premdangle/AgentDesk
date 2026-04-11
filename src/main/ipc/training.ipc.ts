@@ -20,4 +20,8 @@ export function registerTrainingIpc(): void {
   ipcMain.handle(IPC.TRAINING_ENABLED, (_e, { workspacePath }: { workspacePath: string }) => {
     return trainingService.isTrainingEnabled(workspacePath)
   })
+
+  ipcMain.handle(IPC.TRAINING_EXPORT_BUNDLE, (_e, { workspacePath }: { workspacePath: string }) => {
+    return trainingService.exportTrainingBundle(workspacePath)
+  })
 }

@@ -35,7 +35,103 @@ const POPULAR_MODELS = [
   { id: 'nomic-embed-text', name: 'Nomic Embed', size: '137M', desc: 'Embeddings model' },
 ]
 
+// Ollama Launch agents — coding tools that run via `ollama launch`
+const LAUNCH_AGENTS = [
+  { id: 'openclaw', name: 'OpenClaw', desc: 'Personal AI with 100+ skills', command: 'ollama launch openclaw' },
+  { id: 'claude', name: 'Claude', desc: "Anthropic's coding tool with subagents", command: 'ollama launch claude' },
+  { id: 'codex', name: 'Codex', desc: "OpenAI's open-source coding agent", command: 'ollama launch codex' },
+  { id: 'opencode', name: 'OpenCode', desc: "Anomaly's open-source coding agent", command: 'ollama launch opencode' },
+  { id: 'droid', name: 'Droid', desc: "Factory's coding agent across terminal and IDEs", command: 'ollama launch droid' },
+  { id: 'pi', name: 'Pi', desc: 'Minimal AI agent toolkit with plugin support', command: 'ollama launch pi' },
+]
+
 type SetupStep = 'checking' | 'not-installed' | 'installing' | 'starting' | 'ready'
+
+function LaunchAgentsSection() {
+  const [installingAgent, setInstallingAgent] = useState<string | null>(null)
+  const [installStatus, setInstallStatus] = useState('')
+  const [installedAgents, setInstalledAgents] = useState<Set<string>>(new Set())
+
+  // Check which agents are already installed
+  useEffect(() => {
+    async function check() {
+      const installed = new Set<string>()
+      for (const agent of LAUNCH_AGENTS) {
+        try {
+          // Check if the agent's model exists locally
+          const result = await bridge.terminal.exec('/', `ollama list 2>/dev/null | grep -i "${agent.id}"`, 5000)
+          if (result.exitCode === 0 && result.stdout.trim()) installed.add(agent.id)
+        } catch { /* not installed */ }
+      }
+      setInstalledAgents(installed)
+    }
+    check()
+  }, [])
+
+  async function handleInstall(agent: typeof LAUNCH_AGENTS[0]) {
+    setInstallingAgent(agent.id)
+    setInstallStatus(`Installing ${agent.name}...`)
+    try {
+      // ollama launch auto-downloads if not present — but it opens interactive mode
+      // So we pull the agent model first, then user can launch it
+      const result = await bridge.terminal.exec('/', `ollama pull ${agent.id}`, 300000)
+      if (result.exitCode === 0) {
+        setInstalledAgents((prev) => new Set([...prev, agent.id]))
+        setInstallStatus(`${agent.name} installed!`)
+      } else {
+        setInstallStatus(`Failed: ${result.stderr.slice(0, 100)}`)
+      }
+    } catch (err) {
+      setInstallStatus(`Error: ${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setInstallingAgent(null)
+      setTimeout(() => setInstallStatus(''), 3000)
+    }
+  }
+
+  function handleLaunch(agent: typeof LAUNCH_AGENTS[0]) {
+    // Launch in terminal — this opens an interactive session
+    bridge.terminal.exec('/', `${agent.command} &`, 5000).catch(() => {})
+  }
+
+  return (
+    <div className="border-t border-[var(--color-border)] pt-3">
+      <p className="text-xs font-semibold text-[var(--color-muted-foreground)] uppercase tracking-wide mb-1">Coding Agents</p>
+      <p className="text-[10px] text-[var(--color-muted-foreground)] mb-2">AI coding tools powered by Ollama. Install and launch from here.</p>
+      <div className="space-y-1.5">
+        {LAUNCH_AGENTS.map((agent) => {
+          const installed = installedAgents.has(agent.id)
+          const isInstalling = installingAgent === agent.id
+          return (
+            <div key={agent.id} className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-card)]">
+              <div className="flex-1 min-w-0">
+                <span className="text-xs font-medium">{agent.name}</span>
+                <p className="text-[10px] text-[var(--color-muted-foreground)]">{agent.desc}</p>
+              </div>
+              {isInstalling ? (
+                <span className="flex items-center gap-1 text-[10px] text-blue-500">
+                  <Loader2 className="w-3 h-3 animate-spin" /> Installing...
+                </span>
+              ) : installed ? (
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] text-green-500">Ready</span>
+                  <Button variant="ghost" size="sm" onClick={() => handleLaunch(agent)} className="h-6 text-[10px] gap-1 px-2">
+                    <ExternalLink className="w-3 h-3" /> Launch
+                  </Button>
+                </div>
+              ) : (
+                <Button variant="ghost" size="sm" onClick={() => handleInstall(agent)} className="h-6 text-[10px] gap-1 px-2">
+                  <Download className="w-3 h-3" /> Install
+                </Button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      {installStatus && <p className="text-[10px] text-blue-500 mt-1.5">{installStatus}</p>}
+    </div>
+  )
+}
 
 export function OllamaSettings() {
   const { workspace } = useWorkspaceStore()
@@ -166,24 +262,84 @@ export function OllamaSettings() {
   async function handleCreateFromTraining() {
     if (!workspace || !customName.trim()) return
     setCreating(true)
-    setCreateStatus('Building knowledge base...')
+    setCreateStatus('Collecting knowledge...')
 
-    let trainingContext = 'You are a specialized AI assistant trained on this project.'
-    try {
-      const agents = await bridge.agent.list(workspace.path)
-      for (const agent of agents.slice(0, 3)) {
-        const memory = await bridge.memory.get(workspace.path, agent.name)
-        if (memory.conversationSummary) trainingContext += `\n\nKnowledge from ${agent.displayName}:\n${memory.conversationSummary}`
-        for (const entry of memory.entries.slice(0, 20)) trainingContext += `\n- [${entry.type}] ${entry.content}`
-      }
-    } catch { /* ok */ }
+    // Build rich system prompt from all available data
+    let systemPrompt = `You are a specialized AI assistant for the "${workspace.name}" project. You have been trained on this project's codebase, conversations, and documentation. Apply the knowledge and patterns you've learned to answer accurately.`
+
+    // 1. Project instructions
     try {
       const instructions = await bridge.instructions.read(workspace.path)
-      if (instructions) trainingContext += `\n\nProject Instructions:\n${instructions.slice(0, 5000)}`
+      if (instructions) systemPrompt += `\n\nProject Instructions:\n${instructions.slice(0, 4000)}`
     } catch { /* ok */ }
 
-    const modelfile = `FROM ${baseModel}\nSYSTEM """${trainingContext}"""\nPARAMETER temperature 0.7\nPARAMETER num_ctx 4096`
-    setCreateStatus('Creating model...')
+    // 2. Agent memories (facts, preferences, instructions)
+    setCreateStatus('Loading agent memories...')
+    try {
+      const agents = await bridge.agent.list(workspace.path)
+      for (const agent of agents.slice(0, 5)) {
+        const memory = await bridge.memory.get(workspace.path, agent.name)
+        if (memory.conversationSummary) {
+          systemPrompt += `\n\nContext from ${agent.displayName}:\n${memory.conversationSummary.slice(0, 1500)}`
+        }
+        const importantEntries = memory.entries
+          .sort((a, b) => b.accessCount - a.accessCount)
+          .slice(0, 15)
+        if (importantEntries.length > 0) {
+          systemPrompt += `\n\nKey knowledge:`
+          for (const e of importantEntries) {
+            systemPrompt += `\n- [${e.type}] ${e.content}`
+          }
+        }
+      }
+    } catch { /* ok */ }
+
+    // 3. Few-shot examples from training JSONL
+    setCreateStatus('Extracting conversation examples...')
+    let messageSection = ''
+    try {
+      const stats = await bridge.training.stats(workspace.path)
+      if (stats.totalExamples > 0) {
+        // Read training files to get actual Q&A pairs for few-shot
+        // We'll export the bundle and read from it
+        const bundle = await bridge.training.exportBundle(workspace.path)
+        if (bundle.totalExamples > 0) {
+          // Read the merged train.jsonl from export
+          const trainFile = await bridge.files.read(workspace.path, '.agentdesk/training-export/train.jsonl')
+          const lines = trainFile.content.split('\n').filter(Boolean)
+          // Pick up to 10 best examples (most recent, which are likely most relevant)
+          const examples = lines.slice(-10)
+          for (const line of examples) {
+            try {
+              const entry = JSON.parse(line) as { messages: Array<{ role: string; content: string }> }
+              const user = entry.messages.find((m) => m.role === 'user')
+              const assistant = entry.messages.find((m) => m.role === 'assistant')
+              if (user && assistant) {
+                messageSection += `\n\nExample:\nUser: ${user.content.slice(0, 500)}\nAssistant: ${assistant.content.slice(0, 1000)}`
+              }
+            } catch { /* skip bad lines */ }
+          }
+        }
+      }
+    } catch { /* ok */ }
+
+    if (messageSection) {
+      systemPrompt += `\n\nHere are examples of how you should respond based on past conversations:${messageSection}`
+    }
+
+    // 4. Build Modelfile
+    setCreateStatus('Creating custom model...')
+    // Escape triple quotes in the system prompt
+    const escapedPrompt = systemPrompt.replace(/"""/g, '\\"\\"\\"')
+    const modelfile = `FROM ${baseModel}
+
+SYSTEM """${escapedPrompt}"""
+
+PARAMETER temperature 0.7
+PARAMETER num_ctx 8192
+PARAMETER top_p 0.9
+PARAMETER repeat_penalty 1.1`
+
     const ok = await createOllamaModel(customName.trim(), modelfile, (s) => setCreateStatus(s))
     setCreating(false)
     setCreateStatus(ok ? 'Model created!' : 'Failed')
@@ -321,6 +477,9 @@ export function OllamaSettings() {
               <Download className="w-3 h-3" /> Pull
             </Button>
           </div>
+
+          {/* ── Launch Agents ─────────────────────────────────────── */}
+          <LaunchAgentsSection />
 
           {/* ── Create custom model from training ─────────────────── */}
           <div className="border-t border-[var(--color-border)] pt-3">

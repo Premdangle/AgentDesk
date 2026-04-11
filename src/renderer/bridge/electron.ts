@@ -152,6 +152,8 @@ export const bridge = {
       invoke<{ files: string[]; totalExamples: number; totalSizeBytes: number }>(IPC.TRAINING_STATS, { workspacePath }),
     clear: (workspacePath: string) => invoke<void>(IPC.TRAINING_CLEAR, { workspacePath }),
     enabled: (workspacePath: string) => invoke<boolean>(IPC.TRAINING_ENABLED, { workspacePath }),
+    exportBundle: (workspacePath: string) =>
+      invoke<{ exportPath: string; totalExamples: number; files: string[] }>(IPC.TRAINING_EXPORT_BUNDLE, { workspacePath }),
   },
 
   rag: {

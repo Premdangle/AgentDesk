@@ -90,6 +90,7 @@ export const IPC = {
   TRAINING_STATS: 'training:stats',
   TRAINING_CLEAR: 'training:clear',
   TRAINING_ENABLED: 'training:enabled',
+  TRAINING_EXPORT_BUNDLE: 'training:exportBundle',
 
   // RAG Backend
   RAG_GET_PORT: 'rag:getPort',
