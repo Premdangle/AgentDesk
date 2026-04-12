@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-```
+```text
 AgentDesk/
 ├── docs/
 ├── electron.vite.config.ts          # 3 Vite configs: main, preload, renderer
@@ -14,10 +14,10 @@ AgentDesk/
 │
 ├── src/
 │   ├── shared/
-│   │   └── ipc-channels.ts          # All 34 IPC channel names
+│   │   └── ipc-channels.ts          # All ~190 IPC channel names
 │   │
 │   ├── main/                        ── ELECTRON MAIN PROCESS ──
-│   │   ├── index.ts                 # BrowserWindow, lifecycle, cleanup
+│   │   ├── index.ts                 # BrowserWindow, lifecycle, scheduler, cleanup
 │   │   ├── preload/
 │   │   │   └── index.ts             # contextBridge → window.electron
 │   │   ├── ipc/
@@ -29,9 +29,26 @@ AgentDesk/
 │   │   │   ├── pdf.ipc.ts           # PDF extraction
 │   │   │   ├── index-files.ipc.ts   # file index
 │   │   │   ├── config.ipc.ts        # API keys + settings
-│   │   │   ├── terminal.ipc.ts      # shell command exec
+│   │   │   ├── terminal.ipc.ts      # exec + sudo exec (with password)
 │   │   │   ├── context.ipc.ts       # agent + global context + scraping
-│   │   │   └── export.ipc.ts        # MD/PDF/JSONL/bundle export
+│   │   │   ├── export.ipc.ts        # MD/PDF/JSONL/bundle export
+│   │   │   ├── git.ipc.ts           # status/diff/log/blame
+│   │   │   ├── versioning.ipc.ts    # list versions + revert
+│   │   │   ├── training.ipc.ts      # export bundle + stats + clear
+│   │   │   ├── rag.ipc.ts           # Python backend + connections
+│   │   │   ├── sync.ipc.ts          # WebSocket collaboration
+│   │   │   ├── team.ipc.ts          # RBAC member management
+│   │   │   ├── usage.ipc.ts         # token/cost tracking
+│   │   │   ├── audit.ipc.ts         # append-only audit log
+│   │   │   ├── customTools.ipc.ts   # user-defined tools
+│   │   │   ├── integrations.ipc.ts  # external service connections
+│   │   │   ├── plugins.ipc.ts       # plugin install/tools
+│   │   │   ├── search.ipc.ts        # fulltext + regex search
+│   │   │   ├── instructions.ipc.ts  # project instructions file
+│   │   │   ├── memory.ipc.ts        # per-agent memory
+│   │   │   ├── tasks.ipc.ts         # background task queue
+│   │   │   ├── schedules.ipc.ts     # recurring scheduled tasks
+│   │   │   └── triggers.ipc.ts      # file watcher trigger rules
 │   │   └── services/
 │   │       ├── workspace.service.ts  # init, config, recent, global context
 │   │       ├── agent.service.ts      # CRUD, history, per-agent context
@@ -40,20 +57,38 @@ AgentDesk/
 │   │       ├── ocr.service.ts        # Tesseract.js worker
 │   │       ├── pdf.service.ts        # pdf-parse
 │   │       ├── indexer.service.ts    # walk + OCR + PDF → files.json
-│   │       ├── watcher.service.ts    # chokidar → FILE_CHANGED
-│   │       ├── terminal.service.ts   # exec with $SHELL detection
+│   │       ├── watcher.service.ts    # chokidar → FILE_CHANGED + trigger rules
+│   │       ├── terminal.service.ts   # exec with $SHELL detection + sudo variant
 │   │       ├── scraper.service.ts    # single page + deep crawl
-│   │       └── export.service.ts     # MD/HTML/JSONL/bundle generators
+│   │       ├── export.service.ts     # MD/HTML/JSONL/bundle generators
+│   │       ├── git.service.ts        # read-only git ops
+│   │       ├── versioning.service.ts # .bak snapshots before write/edit
+│   │       ├── memory.service.ts     # per-agent memory store + context builder
+│   │       ├── search.service.ts     # TF-IDF inverted index
+│   │       ├── taskQueue.service.ts  # persistent task queue
+│   │       ├── taskRunner.service.ts # executes agent prompts in main
+│   │       ├── scheduler.service.ts  # setInterval recurring tasks
+│   │       ├── security.service.ts   # per-workspace policies
+│   │       ├── audit.service.ts      # NDJSON audit log
+│   │       ├── sync.service.ts       # WebSocket collaboration client
+│   │       ├── auth.service.ts       # RBAC + invite system
+│   │       ├── usage.service.ts      # token/cost tracking
+│   │       ├── customTools.service.ts # .agentdesk/tools/ executor
+│   │       ├── integration.service.ts # .agentdesk/integrations.json
+│   │       └── plugins.service.ts    # .agentdesk/plugins/ manifest loader
 │   │
 │   └── renderer/                    ── REACT RENDERER ──
 │       ├── index.html / main.tsx / App.tsx / index.css
 │       ├── bridge/
-│       │   └── electron.ts           # Typed IPC wrapper
+│       │   └── electron.ts           # Typed IPC wrapper (all domains)
 │       ├── providers/                # 5 AI streaming adapters
 │       ├── services/
-│       │   ├── agentTools.ts         # tool definitions + executor
+│       │   ├── agentTools.ts         # 18 tool definitions + executor
 │       │   ├── toolCaller.ts         # multi-provider tool calling
 │       │   ├── embeddings.ts         # OpenAI embeddings + chunking
+│       │   ├── localEmbeddings.ts    # cosine similarity, local storage
+│       │   ├── contextBudget.ts      # model-aware token allocation
+│       │   ├── structuredOutput.ts   # provider JSON output modes
 │       │   └── vectordb/             # chroma, pinecone, qdrant, weaviate
 │       ├── constants/
 │       │   ├── providers.ts          # 5 providers with models
@@ -61,17 +96,20 @@ AgentDesk/
 │       ├── lib/
 │       │   ├── utils.ts              # cn(), generateId()
 │       │   ├── sseParser.ts          # SSE stream parser
-│       │   └── fileIcons.tsx          # 100+ file type icons + colors
+│       │   ├── fileIcons.tsx         # 100+ file type icons + colors
+│       │   └── retry.ts             # exponential backoff (429/5xx)
+│       ├── data/                     # static catalogs and lookup tables
 │       ├── types/
 │       │   ├── workspace.ts / agent.ts / files.ts / provider.ts
-│       │   └── modes.ts              # ChatMode, Plan, PlanStep
-│       ├── stores/                   # 8 Zustand stores
+│       │   └── modes.ts              # ChatMode (chat/reason/plan/agent/local), Plan, PlanStep
+│       ├── stores/                   # 12 Zustand stores
 │       │   ├── workspaceStore.ts / agentStore.ts / chatStore.ts
 │       │   ├── fileStore.ts / settingsStore.ts / vectordbStore.ts
-│       │   ├── permissionStore.ts
-│       │   └── modeStore.ts          # chat/plan/agent + plan state
+│       │   ├── permissionStore.ts / modeStore.ts
+│       │   ├── localAgentStore.ts    # Ollama models + session permission
+│       │   ├── taskStore.ts / teamStore.ts / usageStore.ts
 │       ├── hooks/
-│       │   ├── useStreamingChat.ts   # core chat + tools + plan
+│       │   ├── useStreamingChat.ts   # core chat, all 5 modes, tool loop
 │       │   ├── useWorkspace.ts
 │       │   └── useFileWatcher.ts
 │       └── components/
@@ -79,26 +117,32 @@ AgentDesk/
 │           ├── layout/               # AppLayout, TitleBar
 │           ├── sidebar/              # Sidebar, AgentItem, NewAgentDialog
 │           ├── chat/
-│           │   ├── ChatWindow.tsx     # header + modes + context + export
-│           │   ├── ChatInput.tsx      # input + auto-RAG + mode hints
+│           │   ├── ChatWindow.tsx     # header + modes + context + export + Ollama dropdown
+│           │   ├── ChatInput.tsx      # input + slash commands + auto-RAG + mode hints
 │           │   ├── MessageList.tsx    # memoized scroll list
 │           │   ├── MessageBubble.tsx  # memo'd; user vs assistant cards
-│           │   ├── MessageContent.tsx # full markdown rendering
-│           │   ├── ModeSelector.tsx   # Chat / Plan / Agent toggle
+│           │   ├── MessageContent.tsx # markdown + collapsible thinking blocks
+│           │   ├── ModeSelector.tsx   # Chat / Reason / Plan / Agent / Local
 │           │   ├── ModelSelect.tsx    # filtered by API key status
 │           │   ├── PlanDisplay.tsx    # interactive plan with execute
 │           │   ├── ToolCallDisplay.tsx
 │           │   ├── PermissionDialog.tsx
 │           │   ├── ExportMenu.tsx
-│           │   └── ContextPanel.tsx   # global + agent + URL scraping
+│           │   ├── ContextPanel.tsx   # global + agent + URL scraping
+│           │   ├── LocalAgentPermission.tsx  # one-time Ollama session dialog
+│           │   └── TerminalPanel.tsx  # embedded terminal output
 │           ├── files/
 │           │   ├── FileBrowser.tsx / FileTreeNode.tsx
 │           │   ├── FileEditor.tsx / FileIndexStatus.tsx
+│           ├── project/
+│           │   ├── NewProjectWizard.tsx    # /new wizard, 6 templates, build trigger
+│           │   └── ProjectProgressPanel.tsx # real-time chips + build status
 │           ├── workspace/
 │           │   └── WorkspaceWelcome.tsx  # open + create + recent mgmt
 │           └── settings/
-│               ├── SettingsSheet.tsx     # tabbed: Keys, VectorDB, Theme
-│               └── VectorDbSettings.tsx
+│               ├── SettingsSheet.tsx     # tabbed: Keys, RAG Engine, Ollama, Appearance
+│               ├── VectorDbSettings.tsx
+│               └── OllamaSettings.tsx    # install, catalog, coding agents, custom models
 │
 ├── out/                             # Build output
 └── dist/                            # Packaged .dmg + .zip
@@ -106,7 +150,7 @@ AgentDesk/
 
 ## IPC Architecture
 
-```
+```text
 ┌─────────────────────────────────────────────────┐
 │  RENDERER (React)                               │
 │  └── stores + hooks                             │
@@ -121,51 +165,69 @@ AgentDesk/
 │  └── ipc/*.ipc.ts → services/*.service.ts       │
 │                                                 │
 │  PUSH EVENTS (main → renderer):                 │
-│  └── FILE_CHANGED, INDEX_UPDATED                │
+│  └── FILE_CHANGED, INDEX_UPDATED,               │
+│      TASK_STATUS, TRIGGER_FIRED,                │
+│      SYNC_STATUS_CHANGED, SYNC_PRESENCE,        │
+│      SYNC_EVENT                                 │
 └─────────────────────────────────────────────────┘
 ```
 
 ## Data Flow: Chat Modes
 
-```
+```text
 User sends message → ChatInput.handleSend()
   │
   ├── mode === 'chat'
   │    └── resolveContext + resolvePinnedFiles + resolveRag (parallel)
   │         └── runStreamingChat() → provider.streamChat() → stream chunks
   │
+  ├── mode === 'reason'
+  │    └── Same context resolution
+  │         └── Anthropic: extendedThinking budget_tokens → streams <thinking> blocks
+  │             Others: step-by-step system prompt injection, parse <thinking> tags
+  │              └── MessageContent.tsx renders collapsible thinking sections
+  │
   ├── mode === 'plan'
   │    └── Same as chat + PLAN_SYSTEM_PROMPT injected
-  │         └── AI outputs markdown checkboxes
-  │              └── parsePlanFromText() → PlanDisplay renders
-  │                   ├── User: approve/reject/skip steps
+  │         └── AI outputs markdown checkboxes, saves plan.md to workspace
+  │              └── parsePlanFromText() → PlanDisplay renders interactive plan
+  │                   ├── User: approve/reject/skip steps, or type next/skip/stop
   │                   └── Execute Plan → builds prompt → switches to agent
   │
-  └── mode === 'agent'
-       └── runAgentLoop() (max 15 rounds):
-            ├── callWithTools(providerId, ...) → provider API
-            ├── Parse tool calls → check permissions
-            ├── executeTool() → bridge.files.* / bridge.terminal.*
-            └── Send results back → loop until no tool calls
+  ├── mode === 'agent'
+  │    └── runAgentLoop() (max 15 rounds):
+  │         ├── callWithTools(providerId, ...) → provider API (non-streaming)
+  │         ├── Parse tool calls → check permissions
+  │         ├── Safe tools: executeTool() via Promise.all() in parallel
+  │         ├── Permission tools: sequential with PermissionDialog
+  │         └── Send results back → loop until no tool calls
+  │
+  └── mode === 'local'
+       └── Selected Ollama model from header dropdown
+            ├── LocalAgentPermission dialog (one-time per session)
+            └── fetch → http://localhost:11434/api/chat (stream)
+                 └── SSE response → stream chunks to MessageContent
 ```
 
 ## Data Flow: Context Injection
 
-Every message gets context injected in this order:
+Every message (all modes) gets context injected via `applyBudget()`:
 
-```
-1. Global context files   (.agentdesk/context/*)
-2. Agent context files    (.agentdesk/agents/{name}-context/*)
-3. Pinned files           (from file browser)
-4. RAG retrieved chunks   (if vector DB connected)
+```text
+1. Project instructions    (.agentdesk/instructions.md)       → <project_instructions>
+2. Agent memory            (.agentdesk/agents/{name}-memory.json) → <agent_memory>
+3. Global context files    (.agentdesk/context/*)
+4. Agent context files     (.agentdesk/agents/{name}-context/*)
+5. Pinned files            (from file browser)
+6. RAG retrieved chunks    (if backend running + connected)
 
-All resolved in parallel via Promise.all() before sending.
-Capped at 500KB total per context folder.
+All resolved in parallel via Promise.all().
+Token budget applied per model's context window via contextBudget.ts.
 ```
 
 ## Data Flow: Web Scraping
 
-```
+```text
 User pastes URL in ContextPanel
   │
   ├── [Single scrape] → scrapeUrl(url, contextDir)
@@ -183,9 +245,49 @@ User pastes URL in ContextPanel
        └── Continue until no more links
 ```
 
+## Data Flow: RAG Engine
+
+```text
+Settings → RAG toggle ON
+  │
+  ├── Spawn Python FastAPI subprocess
+  │    ├── Port discovery via temp file
+  │    └── ChromaDB embedded (default) or configured remote/cloud DB
+  │
+  ├── Sync workspace
+  │    ├── Walk files → chunk text (512-token overlapping)
+  │    ├── Embed: local sentence-transformers / OpenAI / Gemini
+  │    └── Upsert to all connected vector DBs
+  │
+  └── On each message (RAG active):
+       ├── BM25 keyword search (parallel)
+       ├── Semantic vector search (parallel)
+       ├── Reciprocal Rank Fusion → top-K chunks
+       └── Inject as <retrieved_context> in system prompt
+```
+
+## Data Flow: Background Tasks
+
+```text
+Task created (manual / scheduled / trigger)
+  │
+  ├── taskQueue.service.ts → writes .agentdesk/tasks/{id}.json
+  │
+  ├── taskRunner.service.ts → direct API call (not renderer streaming)
+  │    └── Pushes TASK_STATUS events → taskStore.ts updates UI
+  │
+  ├── scheduler.service.ts → setInterval, min 60s
+  │    └── Creates tasks on timer → taskRunner
+  │
+  └── watcher.service.ts → chokidar file event
+       ├── Matches WatcherTrigger glob + event type
+       ├── Debounce
+       └── Substitutes {{ filePath }} / {{ eventType }} → fires TRIGGER_FIRED
+```
+
 ## Encryption Flow (API Keys)
 
-```
+```text
 Set:  plaintext → scryptSync(machineId+salt, salt, 32) → AES-256-GCM → config.json
 Get:  config.json → same key derivation → AES-256-GCM decrypt → plaintext
 ```
@@ -197,13 +299,19 @@ Get:  config.json → same key derivation → AES-256-GCM decrypt → plaintext
 - **Context size caps** — 50KB per file, 500KB per context folder
 - **Terminal permission** — every shell command requires user approval via dialog
 - **Shell detection** — uses `$SHELL` env var (fallback `/bin/bash`), not hardcoded
+- **Security policies** — per-workspace extension whitelist/blacklist, prohibited command regex, max terminal timeout
+- **Audit log** — append-only NDJSON; all sensitive actions logged with actor, action, resource, result
 
 ## Workspace Data Schema
 
-```
+```text
 my-project/
 ├── .agentdesk/
-│   ├── config.json                  # Settings + encrypted API keys
+│   ├── config.json                  # Settings + encrypted API keys + security policies
+│   ├── instructions.md              # Project-wide instructions (injected into every conversation)
+│   ├── audit.log                    # Append-only NDJSON audit trail
+│   ├── team.json                    # Team members + RBAC roles
+│   ├── integrations.json            # External service connections
 │   ├── context/                     # GLOBAL context (all agents)
 │   │   ├── api-spec.md
 │   │   └── guidelines.md
@@ -211,22 +319,33 @@ my-project/
 │   │   ├── code-reviewer.json       # Agent config + chat history
 │   │   ├── code-reviewer-context/   # PER-AGENT context
 │   │   │   └── review-checklist.md
+│   │   ├── code-reviewer-memory.json # Persistent memory (facts/summaries/preferences)
 │   │   ├── docs-writer.json
 │   │   └── docs-writer-context/
-│   │       └── style-guide.md
-│   └── index/
-│       └── files.json               # File index with OCR/PDF text cache
+│   ├── index/
+│   │   ├── files.json               # File index with OCR/PDF text cache
+│   │   └── search.json              # Full-text TF-IDF inverted index
+│   ├── versions/
+│   │   └── {path}/{timestamp}.bak   # File snapshots (auto-saved before write/edit)
+│   ├── tasks/
+│   │   └── {id}.json                # Background task definitions + results
+│   ├── usage/
+│   │   └── {date}.json              # Daily token/cost tracking
+│   ├── tools/
+│   │   └── {name}.json              # User-defined custom tools
+│   └── plugins/
+│       └── {name}/                  # Installed plugins with agentdesk-plugin.json
 ├── src/ ...
 └── README.md
 ```
 
 ## Layout
 
-```
+```text
 ┌──────────────────────────────────────────────────────────────┐
 │  TitleBar (frameless, macOS traffic lights)                   │
 ├──────┬────────┬────────────────┬─────────────────────────────┤
-│      │        │                │ [Context] [Chat|Plan|Agent] │
+│      │        │                │ [Context] [Chat|Rsn|Pln|Agt|Local] │
 │ Side │ File   │ File Editor    │ [Model ▾] [Export ▾] [🗑]   │
 │ bar  │ Browser│ (when file     │─────────────────────────────│
 │      │        │  is selected)  │                             │
@@ -234,9 +353,9 @@ my-project/
 │      │ with   │                │  ├─ User bubble (right)     │
 │ Agent│ colored│ - file icon    │  ├─ AI card (left)          │
 │ list │ file   │ - save ⌘S      │  │  ├─ Markdown content     │
-│      │ icons  │ - copy / pin   │  │  ├─ Plan display         │
-│ New  │        │ - dirty dot    │  │  └─ Tool call cards      │
-│ Agent│ Create │ - image view   │  │                           │
+│      │ icons  │ - copy / pin   │  │  ├─ Thinking block       │
+│ New  │        │ - dirty dot    │  │  ├─ Plan display         │
+│ Agent│ Create │ - image view   │  │  └─ Tool call cards      │
 │      │ buttons│                │──┤ [Context panel]           │
 │ Sett.│ + ctx  │                │  │ Workspace | Agent tabs    │
 │      │ menu   │                │  │ Files + URL scraper       │
@@ -249,7 +368,7 @@ my-project/
 
 ## Build Output
 
-```
+```text
 dist/
 ├── AgentDesk-1.0.0-arm64.dmg       # Apple Silicon installer
 ├── AgentDesk-1.0.0.dmg             # Intel x64 installer

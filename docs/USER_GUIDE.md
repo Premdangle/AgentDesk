@@ -9,8 +9,8 @@ A complete guide to using AgentDesk — your AI-powered workspace.
 ### Opening a Workspace
 
 1. Launch AgentDesk
-2. Click the folder icon in the sidebar → **Open Folder**
-3. Select any project folder — AgentDesk creates a `.agentdesk/` directory inside it to store all data
+2. Click **Open Folder** and select any project folder
+3. AgentDesk creates `.agentdesk/` inside it to store all data
 
 ### Creating Your First Agent
 
@@ -40,29 +40,44 @@ Go to **Settings → API Keys** and add keys for the providers you want to use:
 Switch modes using the selector in the chat header, or type `/` commands.
 
 ### Chat Mode
+
 Regular conversation. Fast streaming, no tool access. Best for questions and discussion.
 
 ### Reason Mode
-Deep thinking. The AI shows its reasoning process in collapsible `<thinking>` blocks before answering. Uses extended thinking for Claude, step-by-step prompting for other models.
+
+Deep thinking. The AI shows its reasoning process in collapsible `<thinking>` blocks before answering. Uses native extended thinking for Claude (`budget_tokens`), step-by-step prompting for other models.
 
 ### Plan Mode
+
 Step-by-step planning with file output:
 
 1. Describe what you want to plan
-2. AI generates a structured plan and saves it as a `.md` file in your workspace
-3. The file opens in the code editor for review
+2. AI generates a structured plan and saves it as a `plan.md` file in your workspace
+3. The file opens in the editor for review
 4. Type **"next"** to execute one step at a time
 5. Each completed step gets checked off `[x]` in the plan file
 6. Type **"skip"** to skip a step, **"stop"** to pause
 
 ### Agent Mode
-Full tool access. The AI can read/write files, run terminal commands, search code, and more. Requires approval for dangerous operations (delete, terminal).
+
+Full tool access. The AI can read/write files, run terminal commands, search code, query git, recall memory, and more. Requires approval for dangerous operations (delete, terminal). Runs up to 15 tool rounds per message.
+
+### Local Agent Mode
+
+Uses locally installed Ollama models instead of cloud APIs.
+
+1. Switch to **Local** mode in the mode selector
+2. A one-time permission dialog appears per session explaining that requests go to localhost
+3. Select a model from the dropdown in the chat header (populated from `ollama list`)
+4. Chat normally — responses stream from `http://localhost:11434/api/chat`
+
+No API key is required. Internet access is not used. Pull models first via **Settings → Ollama**.
 
 ---
 
 ## Slash Commands
 
-Type `/` in the chat input to see all available commands:
+Type `/` in the chat input to open the command palette. Navigate with arrow keys, select with Tab or Enter, close with Escape.
 
 | Command | What it does |
 | --- | --- |
@@ -70,6 +85,8 @@ Type `/` in the chat input to see all available commands:
 | `/reason` | Switch to Reason mode |
 | `/plan` | Switch to Plan mode |
 | `/agent` | Switch to Agent mode |
+| `/local` | Switch to Local Agent (Ollama) mode |
+| `/new` | Open the New Project Wizard |
 | `/next` | Execute next plan step |
 | `/skip` | Skip current plan step |
 | `/search` | Search workspace files |
@@ -82,71 +99,110 @@ Type `/` in the chat input to see all available commands:
 | `/clear` | Clear chat history |
 | `/sync` | Sync RAG index |
 
-Navigate with arrow keys, select with Tab or Enter, close with Escape.
+---
+
+## New Project Wizard
+
+Type `/new` in any mode to open the New Project Wizard.
+
+1. Choose a template:
+   - React + TypeScript
+   - Python FastAPI
+   - Node.js Express
+   - Next.js
+   - Python CLI
+   - Electron App
+2. Select optional features (Tailwind, auth, Docker, tests — available per template)
+3. Click **Create Project** — the agent creates all files in the workspace
+4. The **Project Progress Panel** appears showing each file as an active/done chip in real time
+5. After files are created, the agent runs the build command automatically
+6. Build status is shown: idle / running / passed / failed
+7. If the build fails, the agent automatically attempts up to **5 fix cycles**
 
 ---
 
 ## Files & Code Editor
 
 ### File Browser
-The sidebar has a collapsible **Files** section showing your workspace tree. Click any file to open it in the editor.
+
+The middle panel shows your workspace tree.
 
 - **New file**: Click the file+ icon → type name → Enter
 - **New folder**: Click the folder+ icon → type name → Enter
+- **Right-click** a file or folder → Rename, Delete, Pin to chat, New File/Folder
 
-### Code Editor (Monaco)
-When you open a file, a full VS Code-style editor appears:
+### File Editor
 
-- **Syntax highlighting** for 30+ languages
-- **Line numbers**, **minimap**, **bracket matching**
-- **Code folding** and indent guides
-- **Save**: `Cmd+S` (or click the save icon)
-- **Pin to chat**: Click the pin icon to include file contents in your next message
-- **Tab bar** with file icon, dirty indicator, and close button
-- **Status bar** showing language, encoding, and save state
+Click any file to open it.
+
+- **Save**: `Cmd+S` or click the save icon
+- **Blue dot** next to filename = unsaved changes
+- **Copy** — copies entire file to clipboard
+- **Pin** — includes file contents in your next message
+- **Images** — displayed as preview (PNG, JPG, GIF, WebP, SVG)
 
 ---
 
 ## Agent Memory
 
-Each agent has persistent memory that survives between sessions. Click the **brain icon** (🧠) in the chat header to open the Memory Panel.
+Each agent has persistent memory that survives between sessions. Click the brain icon in the chat header to open the Memory Panel.
 
 ### What Gets Remembered
+
 - **Facts**: Things the agent learned about your project
 - **Preferences**: How you like things done
 - **Instructions**: Rules the agent should follow
 - **Conversation summaries**: Rolling summary of past chats
 
 ### Managing Memory
+
 - **Add manually**: Click + → type what to remember → choose type → Save
 - **Agent self-manages**: The agent can use `remember` and `recall` tools
 - **Delete entries**: Hover over an entry → click trash icon
 - **Clear all**: Button at the bottom of the panel
 
+Memory is injected as `<agent_memory>` in every conversation, capped at 8KB. Priority order: explicit instructions > recent > frequently accessed.
+
 ### Memory Export
-When **Training Mode** is ON (sidebar toggle), memory is automatically exported as a readable `.md` file at `.agentdesk/agents/{name}-memory.md`.
+
+When **Training Mode** is ON, memory is automatically exported as a readable `.md` file at `.agentdesk/agents/{name}-memory.md`.
 
 ---
 
 ## Context System
 
 ### Project Instructions
-Click **Instructions** in the sidebar to edit `.agentdesk/instructions.md`. This content is injected into every agent conversation as high-priority context. Use it for:
-- Coding standards
-- Architecture decisions
-- API guidelines
-- Domain glossary
+
+Click **Instructions** in the sidebar to edit `.agentdesk/instructions.md`. This content is injected into every agent conversation as high-priority `<project_instructions>`. Use it for coding standards, architecture decisions, API guidelines, and domain glossary.
 
 ### Context Files
-Click the context button (📎) in the chat header:
+
+Click the context button (book icon) in the chat header:
+
 - **Workspace context**: Files in `.agentdesk/context/` — shared across all agents
 - **Agent context**: Files in `.agentdesk/agents/{name}-context/` — specific to one agent
 
 ### Pinned Files
-Pin any file from the editor (pin icon) to include its contents in your next message.
+
+Pin any file from the editor (pin icon) to include its contents in the next message.
 
 ### URL Scraping
-In the context panel, paste a URL to scrape web pages as context. Supports single page and deep crawl.
+
+In the context panel, paste a URL to scrape web pages as context. Supports single page and deep crawl (all same-domain pages).
+
+### Context Budget
+
+Token allocation per model's context window:
+
+| Slot | Share |
+| --- | --- |
+| System prompt | 8% |
+| Agent memory | 10% |
+| Context files | 15% |
+| Pinned files | 12% |
+| RAG chunks | 10% |
+| Chat history | 45% |
+| Reply reserve | 10% |
 
 ---
 
@@ -155,31 +211,37 @@ In the context panel, paste a URL to scrape web pages as context. Supports singl
 The RAG engine provides semantic search across your codebase, automatically injecting relevant code snippets into chat.
 
 ### Setup
+
 1. Toggle **RAG Engine** ON in the sidebar
-2. First run: creates a Python virtual environment and installs dependencies (~2 min)
+2. First run: creates a Python virtual environment and installs dependencies (~2 min, requires Python 3.10+)
 3. Automatically syncs your workspace every 2 minutes
 
 ### How It Works
+
 When you send a message with RAG active:
+
 1. Your query is embedded (converted to a vector)
 2. BM25 keyword search + semantic vector search run in parallel
 3. Results are merged using Reciprocal Rank Fusion
 4. Top matches are injected as `<retrieved_context>` in the prompt
 
 ### Database Connections
+
 Go to **Settings → RAG Engine** to manage connections:
+
 - **ChromaDB Embedded** (default) — runs in-process, no setup
 - **ChromaDB Remote** — external server
 - **Pinecone** — cloud vector DB
 - **Qdrant** — local or cloud
 - **Weaviate** — local or cloud
 
-You can connect **multiple databases simultaneously**. Search fans out to all enabled connections.
+Multiple databases can be active simultaneously. Search fans out to all enabled connections.
 
-### Configuration
-- **Port**: Set a custom port or leave at 0 (auto)
-- **Connections**: Add/remove/toggle databases per workspace
-- Each workspace has its own independent RAG config
+### Embedding Providers
+
+- Local sentence-transformers (no API key required)
+- OpenAI embeddings
+- Gemini embeddings
 
 ---
 
@@ -187,12 +249,14 @@ You can connect **multiple databases simultaneously**. Search fans out to all en
 
 Run AI models locally with zero API cost.
 
-### Setup
+### Ollama Setup
+
 1. Go to **Settings → Ollama**
 2. If not installed: click **Install Ollama** (requires macOS password)
 3. Once running: browse and pull models from the catalog
 
 ### Available Models
+
 | Model | Size | Best for |
 | --- | --- | --- |
 | Llama 3.2 | 2B | Fast, general purpose |
@@ -204,12 +268,26 @@ Run AI models locally with zero API cost.
 | Gemma 2 | 9B | Balanced |
 | Phi-3 | 3.8B | Compact |
 
+### Coding Agents (Terminal-only)
+
+The **Coding Agents** section lists: OpenClaw, Claude, Codex, OpenCode, Droid, Pi.
+
+**Important**: These are terminal-only interactive CLI tools. They are NOT usable via the chat window API. They run in a separate Terminal.app window and present their own interactive model picker.
+
+To use a coding agent:
+
+1. AgentDesk checks if Node.js/npm is installed; if not, offers to install via Homebrew or official package
+2. Click **Install** next to the agent — runs `npm install -g {agent}` via a sudo dialog (requires macOS password for global install)
+3. Click **Launch** — opens Terminal.app running `ollama launch {agent}`
+4. The agent's interactive CLI starts in that terminal; `:cloud` models load instantly, local models require a download
+
 ### Custom Models from Training Data
+
 1. Enable **Training** toggle in sidebar
 2. Chat with your agents — data is collected
-3. Go to **Settings → Ollama → Train from Data**
+3. Go to **Settings → Ollama → Create Custom Model**
 4. Pick a base model and name
-5. Creates a custom Ollama model with your project knowledge baked in
+5. AgentDesk builds a Modelfile with your project memories, instructions, and training JSONL baked into the system prompt and creates the model via `ollama create`
 
 ---
 
@@ -218,42 +296,66 @@ Run AI models locally with zero API cost.
 When the **Training** toggle is ON in the sidebar, every chat exchange is saved for fine-tuning.
 
 ### What Gets Saved
+
 1. **JSONL file** — `.agentdesk/training/{agent}-{date}.jsonl` in OpenAI fine-tuning format
 2. **Memory markdown** — `.agentdesk/agents/{agent}-memory.md`
-3. **External DB vectors** — if RAG is running, chat pairs are embedded and written to all connected databases
+3. **External DB vectors** — if RAG is running, chat Q&A pairs are embedded and upserted to all connected databases
 
-### Using Training Data
-- Upload JSONL files to **OpenAI fine-tuning API**
-- Use with **Hugging Face** training pipelines
-- Create custom **Ollama models** from the collected knowledge
-- Review memory `.md` files in the code editor
+### Export Training Bundle
 
-### Managing Training Data
-Go to **Settings → Appearance** to see:
-- Total examples collected
-- File size
-- Clear all training data button
+Click **Export Training Data** in the export menu (or go to Settings → Appearance):
+
+- Merges all JSONL files, splits 80/20 → `train.jsonl` + `val.jsonl`
+- Ready for OpenAI fine-tuning API or Hugging Face training pipelines
 
 ---
 
 ## Background Tasks & Automation
 
 ### Task Panel
+
 Click **Tasks** in the sidebar to see:
+
 - Running tasks with stop button
 - Scheduled tasks (recurring)
 - File watcher triggers
 - Recent task history
 
 ### Scheduled Tasks
-Tasks can run on a timer (minimum 1-minute interval). Configure via the task system.
+
+Tasks can run on a timer (minimum 1-minute interval). Each scheduled task runs an agent prompt automatically.
 
 ### File Watcher Triggers
+
 Set up rules that fire when files change:
-- Glob pattern matching (e.g. `*.py`, `src/**/*.ts`)
-- Event filtering (add, change, delete)
-- Debouncing
-- Template variables: `{{ filePath }}`, `{{ eventType }}`
+
+- **Glob pattern** matching (e.g. `*.py`, `src/**/*.ts`)
+- **Event filtering** (add, change, delete)
+- **Debouncing** to avoid rapid-fire triggers
+- **Template variables**: `{{ filePath }}`, `{{ eventType }}` substituted into the agent prompt
+
+---
+
+## Project Progress Panel
+
+When the New Project Wizard creates files, the Project Progress Panel appears below the chat:
+
+- Each file shows as a chip: active (in progress) or done (created)
+- Build status indicator: idle / running / passed / failed
+- Fix cycle counter shows how many auto-fix attempts have been made (max 5)
+- Panel dismisses automatically when build passes
+
+---
+
+## Team Collaboration
+
+AgentDesk supports optional real-time collaboration via a WebSocket server.
+
+- **Roles**: Owner, Editor, Viewer (RBAC enforced per action)
+- **Presence**: See who is active in the workspace
+- **Sync**: Changes broadcast to all connected clients
+
+Configure the server URL in **Settings**. Works fully offline by default — collaboration is opt-in.
 
 ---
 
@@ -273,6 +375,7 @@ Click **Dashboard** in the sidebar for a full-screen admin view:
 ## Search
 
 Click **Search** in the sidebar:
+
 - **Text mode**: Full-text TF-IDF search across all workspace files
 - **Regex mode**: Pattern matching with line numbers
 - Results show file path, line number, score, and content preview
@@ -285,34 +388,35 @@ The agent also has access to search via the `search_workspace` and `search_files
 
 In Agent mode, the AI has access to these tools:
 
-| Tool | What it does |
-| --- | --- |
-| `read_file` | Read file contents |
-| `write_file` | Create/overwrite files (auto-versions) |
-| `edit_file` | Find & replace in files (auto-versions) |
-| `list_files` | List directory tree |
-| `delete_file` | Delete files (requires approval) |
-| `run_terminal` | Execute shell commands (requires approval) |
-| `git_status` | View git status |
-| `git_diff` | View git changes |
-| `git_log` | View commit history |
-| `search_files` | Regex search across codebase |
-| `search_workspace` | Full-text semantic search |
-| `batch_read` | Read multiple files at once |
-| `create_patch` | Preview changes without applying |
-| `revert_file` | Undo file changes (version history) |
-| `remember` | Store facts in persistent memory |
-| `recall` | Search persistent memory |
-| `analyze_data` | Analyze CSV/JSON files |
-| `search_logs` | Search log files by pattern |
+| Tool | Permission | What it does |
+| --- | --- | --- |
+| `read_file` | Auto | Read file contents |
+| `write_file` | Auto | Create/overwrite files (auto-versions) |
+| `edit_file` | Auto | Find & replace in files (auto-versions) |
+| `list_files` | Auto | List directory tree |
+| `delete_file` | Approval | Delete files |
+| `run_terminal` | Approval | Execute shell commands |
+| `git_status` | Auto | View git status |
+| `git_diff` | Auto | View git changes |
+| `git_log` | Auto | View commit history |
+| `search_files` | Auto | Regex search via git grep |
+| `search_workspace` | Auto | Full-text TF-IDF search |
+| `batch_read` | Auto | Read multiple files at once |
+| `create_patch` | Auto | Preview changes without applying |
+| `revert_file` | Auto | List or restore file versions |
+| `remember` | Auto | Store facts in persistent memory |
+| `recall` | Auto | Search persistent memory |
+| `analyze_data` | Auto | Analyze CSV/JSON files |
+| `search_logs` | Auto | Search log files by pattern |
 
-Custom tools can be added as JSON files in `.agentdesk/tools/`.
+Custom tools can be added as JSON files in `.agentdesk/tools/`. Plugin tools are declared in `.agentdesk/plugins/{name}/agentdesk-plugin.json`.
 
 ---
 
 ## File Versioning
 
 Every `write_file` and `edit_file` operation automatically saves a backup:
+
 - Stored at `.agentdesk/versions/{path}/{timestamp}.bak`
 - Use `revert_file` tool to list versions or restore
 - The agent can undo its own changes
@@ -325,7 +429,7 @@ Every `write_file` and `edit_file` operation automatically saves a backup:
 | --- | --- |
 | **API Keys** | Provider API keys (encrypted, machine-bound) |
 | **RAG Engine** | Python backend, DB connections, search config |
-| **Ollama** | Local model management, install, custom models |
+| **Ollama** | Local model management, install, coding agents, custom models |
 | **Appearance** | Theme (light/dark/system), training data toggle |
 
 ---
@@ -347,13 +451,14 @@ Every `write_file` and `edit_file` operation automatically saves a backup:
 ## Data & Privacy
 
 All data stays on your machine:
+
 - Configuration: `.agentdesk/config.json`
 - Chat history: `.agentdesk/agents/{name}.json`
 - Memory: `.agentdesk/agents/{name}-memory.json`
 - Training data: `.agentdesk/training/`
 - File versions: `.agentdesk/versions/`
 - Search index: `.agentdesk/index/`
-- RAG vectors: `.agentdesk/chromadb/`
+- RAG vectors: `.agentdesk/chromadb/` (or configured remote DB)
 - Usage stats: `.agentdesk/usage/`
 - Audit log: `.agentdesk/audit.log`
 
@@ -366,28 +471,51 @@ No telemetry, no cloud sync (unless you configure team collaboration).
 ## Troubleshooting
 
 ### "No API key configured"
+
 Go to Settings → API Keys and add a key for your chosen provider.
 
 ### RAG Engine won't start
+
 - Check that Python 3.10+ is installed: `python3 --version`
 - The first start creates a venv and installs deps (~2 min)
 - Check the console for error logs
 
 ### Ollama not connecting
+
 - Ensure Ollama is running: `ollama serve` or open Ollama.app
 - Default URL: `http://localhost:11434`
-- Pull at least one model before chatting
+- Pull at least one model before switching to Local Agent mode
+
+### Local Agent mode shows no models
+
+- Run `ollama list` in a terminal to confirm models are installed
+- Pull a model in Settings → Ollama before switching to Local mode
+
+### Coding agent won't launch
+
+- Coding agents require Node.js/npm — install via the button in Settings → Ollama if missing
+- They open in Terminal.app, not in the chat window — this is expected behavior
+- They are interactive CLI tools and cannot be controlled from the chat API
 
 ### Agent gets stuck
+
 - The agent has a 15-round tool limit — complex tasks may need multiple messages
-- Check if the tool call errored (shown in the tool call cards)
+- Check if a tool call errored (shown in the tool call cards)
 - Try `/clear` and start fresh
 
 ### Chat stops mid-response
+
 - Could be an API timeout — try again
 - Check your API key is valid and has credits
 - Large context may exceed model limits — the budget allocator handles this but edge cases exist
 
 ### Files not appearing in sidebar
+
 - Click the refresh icon in the Files section header
 - Files in `node_modules/`, `.git/`, `dist/`, `build/` are hidden by default
+
+### Build fails in New Project Wizard
+
+- The agent automatically retries up to 5 times
+- Check the Project Progress Panel for which step failed
+- After 5 attempts, switch to Agent mode and ask the agent to fix the specific error
