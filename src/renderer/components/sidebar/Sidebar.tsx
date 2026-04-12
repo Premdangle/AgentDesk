@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen } from 'lucide-react'
+import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap } from 'lucide-react'
 import { Button } from '../ui/button'
 import { AgentItem } from './AgentItem'
 import { NewAgentDialog } from './NewAgentDialog'
@@ -11,6 +11,7 @@ import { useChatStore } from '../../stores/chatStore'
 import { useFileStore } from '../../stores/fileStore'
 import { useRagStore } from '../../stores/ragStore'
 import { useWorkspace } from '../../hooks/useWorkspace'
+import { useModeStore } from '../../stores/modeStore'
 import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
 
@@ -34,14 +35,21 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   const [creating, setCreating] = useState<'file' | 'folder' | null>(null)
   const [newFileName, setNewFileName] = useState('')
   const [trainingEnabled, setTrainingEnabled] = useState(false)
+  const { tokenSaverEnabled, tokenSaverLevel, setTokenSaver } = useModeStore()
 
-  // Load RAG config on workspace change. Training always starts OFF.
+  // Load RAG config and persisted settings on workspace change. Training always starts OFF.
   useEffect(() => {
     if (workspace) {
       loadRagConfig(workspace.path)
       setTrainingEnabled(false)
+      // Restore Token Saver from config
+      bridge.config.get(workspace.path).then((cfg) => {
+        const enabled = !!(cfg as Record<string, unknown>).tokenSaverEnabled
+        const level = ((cfg as Record<string, unknown>).tokenSaverLevel as 'lite' | 'full' | 'ultra') ?? 'full'
+        setTokenSaver(enabled, level)
+      }).catch(() => {})
     }
-  }, [workspace, loadRagConfig])
+  }, [workspace, loadRagConfig, setTokenSaver])
 
   async function handleTrainingToggle() {
     if (!workspace) return
@@ -229,6 +237,45 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
             <span className={cn('pointer-events-none inline-block h-3 w-3 rounded-full bg-white shadow transform transition-transform', trainingEnabled ? 'translate-x-3' : 'translate-x-0')} />
           </button>
         </div>
+      </div>
+
+      {/* Token Saver toggle */}
+      <div className="px-3 py-1.5 border-t border-[var(--color-border)]">
+        <div className="flex items-center gap-2">
+          <Zap className={cn('w-3.5 h-3.5 shrink-0', tokenSaverEnabled ? 'text-amber-500' : 'text-[var(--color-muted-foreground)]')} />
+          <span className="text-xs flex-1">Token Saver</span>
+          {tokenSaverEnabled && (
+            <select
+              value={tokenSaverLevel}
+              onChange={(e) => {
+                const level = e.target.value as 'lite' | 'full' | 'ultra'
+                setTokenSaver(true, level)
+                if (workspace) bridge.config.setSetting(workspace.path, 'tokenSaverLevel', level).catch(() => {})
+              }}
+              className="text-[10px] bg-transparent border border-[var(--color-border)] rounded px-1 py-0.5 mr-1 text-[var(--color-foreground)]"
+            >
+              <option value="lite">Lite</option>
+              <option value="full">Full</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          )}
+          <button
+            onClick={() => {
+              const newVal = !tokenSaverEnabled
+              setTokenSaver(newVal)
+              if (workspace) bridge.config.setSetting(workspace.path, 'tokenSaverEnabled', newVal).catch(() => {})
+            }}
+            className={cn(
+              'relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
+              tokenSaverEnabled ? 'bg-amber-500' : 'bg-[var(--color-muted)]'
+            )}
+          >
+            <span className={cn('pointer-events-none inline-block h-3 w-3 rounded-full bg-white shadow transform transition-transform', tokenSaverEnabled ? 'translate-x-3' : 'translate-x-0')} />
+          </button>
+        </div>
+        {tokenSaverEnabled && (
+          <p className="text-[10px] text-amber-500 mt-1 ml-5.5">AI responds in compressed style — fewer tokens</p>
+        )}
       </div>
 
       {/* Footer */}

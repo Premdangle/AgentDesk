@@ -12,6 +12,14 @@ export interface ToolCallRecord {
   isError?: boolean
   approved?: boolean
   durationMs?: number
+  status?: 'pending' | 'running' | 'done' | 'denied'
+}
+
+export interface AgentUsage {
+  inputTokens: number
+  outputTokens: number
+  round: number
+  stopReason?: string
 }
 
 export interface AgentMessage {
@@ -23,6 +31,8 @@ export interface AgentMessage {
   isStreaming?: boolean
   error?: string
   toolCalls?: ToolCallRecord[]
+  usage?: AgentUsage
+  agentRound?: number
 }
 
 export interface AgentConfig {

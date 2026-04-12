@@ -6,12 +6,13 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useVectorDbStore } from '../stores/vectordbStore'
 import { useRagStore } from '../stores/ragStore'
 import { useLocalAgentStore } from '../stores/localAgentStore'
+import { useModeStore } from '../stores/modeStore'
 import { ragClient } from '../services/ragClient'
 import { usePermissionStore } from '../stores/permissionStore'
 import { useFileStore } from '../stores/fileStore'
 import { bridge } from '../bridge/electron'
 import { getAdapter } from '../providers/registry'
-import { callWithTools } from '../services/toolCaller'
+import { callWithTools, callWithToolsStreaming } from '../services/toolCaller'
 import { executeTool, needsPermission } from '../services/agentTools'
 import { applyBudget } from '../services/contextBudget'
 import type { ToolCallMessage } from '../services/toolCaller'
@@ -20,6 +21,12 @@ import type { AgentMessage, AgentConfig, ToolCallRecord } from '../types/agent'
 import type { SearchResult } from '../services/vectordb/types'
 
 const MAX_TOOL_ROUNDS = 15
+
+const TOKEN_SAVER_PROMPTS = {
+  lite: `\n\nRespond concisely. No filler phrases, no hedging, no pleasantries. Keep articles and full sentences. Professional but tight.`,
+  full: `\n\nRespond terse like smart caveman. Drop articles (a/an/the), filler (just/really/basically), pleasantries (sure/certainly/of course). Fragments OK. Short synonyms (big not extensive, fix not implement). Technical terms exact. Code blocks unchanged. Pattern: [thing] [action] [reason]. [next step]. Auto-clarity for: security warnings, irreversible actions, multi-step sequences where ambiguity risks misread.`,
+  ultra: `\n\nMaximum compression. Abbreviate (DB/auth/config/req/res/fn/impl). Strip conjunctions. Arrows for causality (X → Y). One word when one word enough. No pleasantries, no filler, no articles. Code blocks unchanged. Technical terms exact. Auto-clarity for security warnings and irreversible actions only.`,
+}
 
 const REASON_SYSTEM_PROMPT = `
 
@@ -224,6 +231,7 @@ async function runAgentLoop(
   pinnedText: string = '',
   ragText: string = '',
   isProjectMode: boolean = false,
+  abortController?: AbortController,
 ) {
   const allToolCalls: ToolCallRecord[] = []
   const toolSystemPrompt = agent.systemPrompt + `
@@ -277,24 +285,45 @@ CRITICAL RULES:
   }
 
   let finalText = ''
+  let totalInputTokens = 0
+  let totalOutputTokens = 0
 
   try {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      let currentRoundText = ''
+
       updateMessage(assistantId, {
         content: finalText || (round > 0 ? 'Working...' : ''),
         isStreaming: true,
         toolCalls: allToolCalls.length ? [...allToolCalls] : undefined,
+        agentRound: round + 1,
+        usage: totalInputTokens > 0 ? { inputTokens: totalInputTokens, outputTokens: totalOutputTokens, round: round + 1 } : undefined,
       })
 
       let response
       try {
-        response = await callWithTools(providerId, apiKey, agent.modelId, convo, toolSystemPrompt)
+        response = await callWithToolsStreaming(
+          providerId, apiKey, agent.modelId, convo, toolSystemPrompt,
+          (chunk: string) => {
+            currentRoundText += chunk
+            updateMessage(assistantId, {
+              content: finalText + (finalText && currentRoundText ? '\n\n' : '') + currentRoundText,
+              isStreaming: true,
+              toolCalls: allToolCalls.length ? [...allToolCalls] : undefined,
+              agentRound: round + 1,
+            })
+          },
+          abortController?.signal,
+        )
       } catch (err) {
         // API call failed — save what we have and stop
         const errMsg = err instanceof Error ? err.message : String(err)
         finalText += (finalText ? '\n\n' : '') + `**Error during tool call:** ${errMsg}`
         break
       }
+
+      if (response.inputTokens) totalInputTokens += response.inputTokens
+      if (response.outputTokens) totalOutputTokens += response.outputTokens
 
       if (response.text) finalText += (finalText ? '\n\n' : '') + response.text
       if (response.toolCalls.length === 0) break
@@ -307,17 +336,27 @@ CRITICAL RULES:
 
       // Execute safe tools in parallel
       if (safeTools.length > 0) {
+        // Show all safe tools as "running" immediately
+        const pendingRecords: ToolCallRecord[] = safeTools.map((tc) => ({ id: tc.id, name: tc.name, args: tc.args, status: 'running' as const }))
+        updateMessage(assistantId, {
+          content: finalText || 'Working...',
+          isStreaming: true,
+          toolCalls: [...allToolCalls, ...pendingRecords],
+          agentRound: round + 1,
+        })
+
         const safeResults = await Promise.all(safeTools.map(async (tc) => {
           // Mark file as active in project mode
           if (isProjectMode && (tc.name === 'write_file' || tc.name === 'edit_file') && tc.args['path']) {
             useLocalAgentStore.getState().markFileActive(tc.args['path'] as string)
           }
-          const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args }
+          const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args, status: 'running' }
           const start = Date.now()
           const result = await executeTool(workspacePath, tc, agentName)
           record.result = result.content
           record.isError = result.isError
           record.durationMs = Date.now() - start
+          record.status = 'done'
           // Mark file done in project mode
           if (isProjectMode && (tc.name === 'write_file' || tc.name === 'edit_file') && tc.args['path']) {
             useLocalAgentStore.getState().addProjectFile(tc.args['path'] as string)
@@ -339,7 +378,9 @@ CRITICAL RULES:
 
       // Execute permission-requiring tools sequentially (need user approval)
       for (const tc of permissionTools) {
-        const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args }
+        const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args, status: 'pending' }
+        allToolCalls.push(record)
+        updateMessage(assistantId, { content: finalText || 'Working...', isStreaming: true, toolCalls: [...allToolCalls], agentRound: round + 1 })
 
         const approved = await usePermissionStore.getState().requestPermission({
           id: tc.id,
@@ -352,11 +393,14 @@ CRITICAL RULES:
           record.result = 'User denied this action.'
           record.isError = true
           record.approved = false
-          allToolCalls.push(record)
+          record.status = 'denied'
           convo.push({ role: 'tool', content: 'User denied permission for this action.', toolCallId: tc.id, name: tc.name })
+          updateMessage(assistantId, { content: finalText || 'Working...', isStreaming: true, toolCalls: [...allToolCalls], agentRound: round + 1 })
           continue
         }
         record.approved = true
+        record.status = 'running'
+        updateMessage(assistantId, { content: finalText || 'Working...', isStreaming: true, toolCalls: [...allToolCalls], agentRound: round + 1 })
 
         // Track build status in project mode
         if (isProjectMode && tc.name === 'run_terminal') {
@@ -368,7 +412,7 @@ CRITICAL RULES:
         record.result = result.content
         record.isError = result.isError
         record.durationMs = Date.now() - start
-        allToolCalls.push(record)
+        record.status = 'done'
         convo.push({ role: 'tool', content: result.content, toolCallId: tc.id, name: tc.name })
 
         // Detect build pass/fail in project mode
@@ -383,11 +427,7 @@ CRITICAL RULES:
           }
         }
 
-        updateMessage(assistantId, {
-          content: finalText || 'Working...',
-          isStreaming: true,
-          toolCalls: [...allToolCalls],
-        })
+        updateMessage(assistantId, { content: finalText || 'Working...', isStreaming: true, toolCalls: [...allToolCalls], agentRound: round + 1 })
       }
     }
   } catch (err) {
@@ -400,6 +440,7 @@ CRITICAL RULES:
     content: finalText || 'Done.',
     isStreaming: false,
     toolCalls: allToolCalls.length ? allToolCalls : undefined,
+    usage: totalInputTokens > 0 ? { inputTokens: totalInputTokens, outputTokens: totalOutputTokens, round: allToolCalls.length > 0 ? undefined! : 0, stopReason: 'end_turn' } : undefined,
   })
 }
 
@@ -475,6 +516,10 @@ export function useStreamingChat() {
     if (reasonMode) {
       agentConfig.systemPrompt += REASON_SYSTEM_PROMPT
     }
+    const { tokenSaverEnabled, tokenSaverLevel } = useModeStore.getState()
+    if (tokenSaverEnabled) {
+      agentConfig.systemPrompt += TOKEN_SAVER_PROMPTS[tokenSaverLevel]
+    }
 
     // Local agent mode: override provider to Ollama and use the selected agent model
     if (localAgentMode) {
@@ -494,7 +539,7 @@ export function useStreamingChat() {
       if (useTools || isPlanExecution || localAgentMode) {
         // Agent mode OR plan execution: use tool calling
         const isProjectMode = localAgentMode && !!useLocalAgentStore.getState().projectName
-        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext, contextText, pinned.text, rag.text, isProjectMode)
+        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext, contextText, pinned.text, rag.text, isProjectMode, abortController)
       } else {
         await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext, contextText, pinned.text, rag.text, reasonMode)
       }

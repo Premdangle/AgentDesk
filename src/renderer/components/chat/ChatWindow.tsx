@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { toast } from 'sonner'
 import { Trash2, PanelLeft, Brain, Terminal, Cpu } from 'lucide-react'
 import { MessageList } from './MessageList'
 import { ChatInput } from './ChatInput'
@@ -29,7 +30,7 @@ interface Props {
 export function ChatWindow({ onToggleFiles, showFiles }: Props) {
   const { activeAgent, updateAgent } = useAgentStore()
   const { workspace } = useWorkspaceStore()
-  const { clearHistory } = useChatStore()
+  const { clearHistory, setStreaming, isStreaming } = useChatStore()
   const { mode, setMode } = useModeStore()
   const { permissionGranted, selectedAgent, availableAgents, ollamaReady, grantPermission, revokePermission, selectAgent, checkOllama, showProjectWizard, closeProjectWizard } = useLocalAgentStore()
   const [contextOpen, setContextOpen] = useState(false)
@@ -40,6 +41,13 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
   const [globalCtxCount, setGlobalCtxCount] = useState(0)
   const provider = activeAgent ? PROVIDER_MAP.get(activeAgent.providerId as never) : null
   const { sendMessage } = useStreamingChat()
+
+  // Reset stuck streaming state when ChatWindow remounts (e.g. returning from Dashboard)
+  useEffect(() => {
+    if (isStreaming) {
+      setStreaming(false)
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadContextCounts = useCallback(async () => {
     if (!workspace) { setAgentCtxCount(0); setGlobalCtxCount(0); return }
@@ -63,12 +71,24 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
     )
   }
 
-  function handleModeChange(newMode: typeof mode) {
+  async function handleModeChange(newMode: typeof mode) {
     if (newMode === 'local-agent') {
-      checkOllama()
-      if (!permissionGranted) {
-        // Auto-select first agent if none selected
-        if (!selectedAgent) selectAgent(availableAgents[0])
+      await checkOllama()
+      const { permissionGranted: granted, availableAgents: agents, selectedAgent: sel, ollamaReady: ready } = useLocalAgentStore.getState()
+      if (!ready) {
+        toast.error('Ollama is not running', {
+          description: 'Start Ollama first, then try again. Settings → Ollama to install models.',
+        })
+        return
+      }
+      if (agents.length === 0) {
+        toast.error('No models installed', {
+          description: 'Run "ollama pull llama3.2" or go to Settings → Ollama to install a model.',
+        })
+        return
+      }
+      if (!granted) {
+        if (!sel) selectAgent(agents[0])
         setShowPermission(true)
         return
       }
@@ -175,13 +195,6 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
         onAllow={() => { grantPermission(); setShowPermission(false); setMode('local-agent') }}
         onDeny={() => setShowPermission(false)}
       />
-
-      {/* Ollama not running warning */}
-      {mode === 'local-agent' && !ollamaReady && (
-        <div className="px-4 py-2 bg-yellow-500/10 text-yellow-600 text-xs flex items-center gap-2">
-          <Cpu className="w-3.5 h-3.5" /> Ollama is not running. Start Ollama first or go to Settings → Ollama.
-        </div>
-      )}
 
       {/* Project progress panel — shown during project creation */}
       <ProjectProgressPanel />

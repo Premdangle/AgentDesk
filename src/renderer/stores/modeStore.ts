@@ -2,20 +2,27 @@ import { create } from 'zustand'
 import type { ChatMode, Plan, PlanStep } from '../types/modes'
 import { generateId } from '../lib/utils'
 
+export type TokenSaverLevel = 'lite' | 'full' | 'ultra'
+
 interface ModeState {
   mode: ChatMode
   activePlan: Plan | null
+  tokenSaverEnabled: boolean
+  tokenSaverLevel: TokenSaverLevel
   setMode: (mode: ChatMode) => void
   setPlan: (plan: Plan | null) => void
   updateStep: (stepId: string, patch: Partial<PlanStep>) => void
   approveAll: () => void
   markStepDone: (stepId: string) => void
   markPlanComplete: () => void
+  setTokenSaver: (enabled: boolean, level?: TokenSaverLevel) => void
 }
 
 export const useModeStore = create<ModeState>((set) => ({
   mode: 'chat',
   activePlan: null,
+  tokenSaverEnabled: false,
+  tokenSaverLevel: 'full' as TokenSaverLevel,
 
   setMode: (mode) => set({ mode }),
 
@@ -65,6 +72,11 @@ export const useModeStore = create<ModeState>((set) => ({
     if (!s.activePlan) return s
     return { activePlan: { ...s.activePlan, status: 'completed' } }
   }),
+
+  setTokenSaver: (enabled, level) => set((s) => ({
+    tokenSaverEnabled: enabled,
+    tokenSaverLevel: level ?? s.tokenSaverLevel,
+  })),
 }))
 
 /** Parse an AI response into plan steps. Looks for markdown checkbox lines. */

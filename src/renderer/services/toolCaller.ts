@@ -30,6 +30,9 @@ export interface ToolCallResponse {
   text: string
   toolCalls: ToolCall[]
   rawMessages: ToolCallMessage[]  // for adding back to the conversation
+  inputTokens?: number
+  outputTokens?: number
+  stopReason?: string
 }
 
 // ── Convert tool defs to provider formats ────────────────────────────────────
@@ -85,6 +88,7 @@ async function callAnthropic(
   const data = await res.json() as {
     content: Array<{ type: string; text?: string; id?: string; name?: string; input?: Record<string, unknown> }>
     stop_reason: string
+    usage?: { input_tokens: number; output_tokens: number }
   }
 
   let text = ''
@@ -97,7 +101,12 @@ async function callAnthropic(
   }
 
   const rawMessages: ToolCallMessage[] = [{ role: 'assistant', content: text, toolCalls }]
-  return { text, toolCalls, rawMessages }
+  return {
+    text, toolCalls, rawMessages,
+    inputTokens: data.usage?.input_tokens,
+    outputTokens: data.usage?.output_tokens,
+    stopReason: data.stop_reason,
+  }
 }
 
 function messagesToAnthropic(messages: ToolCallMessage[]) {
@@ -154,7 +163,9 @@ async function callOpenAICompat(
         content: string | null
         tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }>
       }
+      finish_reason?: string
     }>
+    usage?: { prompt_tokens: number; completion_tokens: number }
   }
 
   const msg = data.choices[0]?.message
@@ -165,7 +176,12 @@ async function callOpenAICompat(
     args: safeParseArgs(tc.function.arguments),
   }))
 
-  return { text, toolCalls, rawMessages: [{ role: 'assistant', content: text, toolCalls }] }
+  return {
+    text, toolCalls, rawMessages: [{ role: 'assistant', content: text, toolCalls }],
+    inputTokens: data.usage?.prompt_tokens,
+    outputTokens: data.usage?.completion_tokens,
+    stopReason: data.choices[0]?.finish_reason,
+  }
 }
 
 function messagesToOpenAI(messages: ToolCallMessage[], systemPrompt: string) {
@@ -257,6 +273,261 @@ const API_URLS: Record<string, string> = {
   mistral: 'https://api.mistral.ai/v1',
   groq: 'https://api.groq.com/openai/v1',
   ollama: 'http://localhost:11434/v1',
+}
+
+async function callAnthropicStreaming(
+  apiKey: string,
+  model: string,
+  messages: ToolCallMessage[],
+  systemPrompt: string,
+  onTextDelta: (chunk: string) => void,
+  signal?: AbortSignal,
+): Promise<ToolCallResponse> {
+  const anthropicMsgs = messagesToAnthropic(messages)
+
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key': apiKey,
+      'content-type': 'application/json',
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 4096,
+      system: systemPrompt,
+      tools: toAnthropicTools(WORKSPACE_TOOLS),
+      messages: anthropicMsgs,
+      stream: true,
+    }),
+    signal,
+  })
+  if (!res.ok) throw new Error(`Anthropic API ${res.status}: ${await res.text()}`)
+
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+
+  let fullText = ''
+  let stopReason = ''
+  let inputTokens: number | undefined
+  let outputTokens: number | undefined
+
+  // Tool use accumulation: index -> { id, name, partial_json }
+  const toolBlocks: Record<number, { id: string; name: string; partial_json: string }> = {}
+  let currentBlockIndex = -1
+  let currentBlockType = ''
+
+  let buffer = ''
+
+  const processLines = (chunk: string) => {
+    buffer += chunk
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+
+    let eventType = ''
+    for (const line of lines) {
+      if (line.startsWith('event: ')) {
+        eventType = line.slice(7).trim()
+      } else if (line.startsWith('data: ')) {
+        const raw = line.slice(6).trim()
+        if (!raw || raw === '[DONE]') continue
+        let data: Record<string, unknown>
+        try { data = JSON.parse(raw) } catch { continue }
+
+        if (eventType === 'content_block_start') {
+          const index = data['index'] as number
+          const block = data['content_block'] as Record<string, unknown>
+          currentBlockIndex = index
+          currentBlockType = block['type'] as string
+          if (currentBlockType === 'tool_use') {
+            toolBlocks[index] = {
+              id: block['id'] as string,
+              name: block['name'] as string,
+              partial_json: '',
+            }
+          }
+        } else if (eventType === 'content_block_delta') {
+          const delta = data['delta'] as Record<string, unknown>
+          const index = data['index'] as number
+          if (delta['type'] === 'text_delta') {
+            const text = delta['text'] as string
+            fullText += text
+            onTextDelta(text)
+          } else if (delta['type'] === 'input_json_delta') {
+            if (toolBlocks[index]) {
+              toolBlocks[index].partial_json += delta['partial_json'] as string
+            }
+          }
+        } else if (eventType === 'message_delta') {
+          const delta = data['delta'] as Record<string, unknown>
+          if (delta['stop_reason']) stopReason = delta['stop_reason'] as string
+          const usage = data['usage'] as Record<string, unknown> | undefined
+          if (usage) {
+            if (usage['output_tokens']) outputTokens = usage['output_tokens'] as number
+          }
+        } else if (eventType === 'message_start') {
+          const msg = data['message'] as Record<string, unknown> | undefined
+          const usage = msg?.['usage'] as Record<string, unknown> | undefined
+          if (usage) {
+            if (usage['input_tokens']) inputTokens = usage['input_tokens'] as number
+          }
+        }
+      }
+    }
+  }
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (signal?.aborted) throw new Error('Aborted')
+    processLines(decoder.decode(value, { stream: true }))
+  }
+
+  const toolCalls: ToolCall[] = Object.values(toolBlocks).map((tb) => ({
+    id: tb.id,
+    name: tb.name,
+    args: safeParseArgs(tb.partial_json),
+  }))
+
+  return {
+    text: fullText,
+    toolCalls,
+    rawMessages: [{ role: 'assistant', content: fullText, toolCalls }],
+    inputTokens,
+    outputTokens,
+    stopReason,
+  }
+}
+
+async function callOpenAICompatStreaming(
+  apiKey: string,
+  model: string,
+  messages: ToolCallMessage[],
+  systemPrompt: string,
+  baseUrl: string,
+  onTextDelta: (chunk: string) => void,
+  signal?: AbortSignal,
+): Promise<ToolCallResponse> {
+  const oaiMsgs = messagesToOpenAI(messages, systemPrompt)
+
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages: oaiMsgs,
+      tools: toOpenAITools(WORKSPACE_TOOLS),
+      max_tokens: 4096,
+      stream: true,
+    }),
+    signal,
+  })
+  if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`)
+
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+
+  let fullText = ''
+  let finishReason = ''
+  let buffer = ''
+
+  // tool_calls accumulation by index
+  const toolCallsMap: Record<number, { id: string; name: string; arguments: string }> = {}
+
+  const processLines = (chunk: string) => {
+    buffer += chunk
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue
+      const raw = line.slice(6).trim()
+      if (!raw || raw === '[DONE]') continue
+      let data: Record<string, unknown>
+      try { data = JSON.parse(raw) } catch { continue }
+
+      const choices = data['choices'] as Array<Record<string, unknown>> | undefined
+      if (!choices?.length) continue
+      const choice = choices[0]
+      if (choice['finish_reason']) finishReason = choice['finish_reason'] as string
+
+      const delta = choice['delta'] as Record<string, unknown> | undefined
+      if (!delta) continue
+
+      if (typeof delta['content'] === 'string' && delta['content']) {
+        fullText += delta['content']
+        onTextDelta(delta['content'])
+      }
+
+      const toolCallsChunks = delta['tool_calls'] as Array<Record<string, unknown>> | undefined
+      if (toolCallsChunks) {
+        for (const tc of toolCallsChunks) {
+          const idx = tc['index'] as number
+          const fn = tc['function'] as Record<string, unknown> | undefined
+          if (!toolCallsMap[idx]) {
+            toolCallsMap[idx] = {
+              id: (tc['id'] as string) ?? '',
+              name: (fn?.['name'] as string) ?? '',
+              arguments: '',
+            }
+          } else {
+            if (tc['id']) toolCallsMap[idx].id = tc['id'] as string
+            if (fn?.['name']) toolCallsMap[idx].name = fn['name'] as string
+          }
+          if (fn?.['arguments']) toolCallsMap[idx].arguments += fn['arguments'] as string
+        }
+      }
+    }
+  }
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (signal?.aborted) throw new Error('Aborted')
+    processLines(decoder.decode(value, { stream: true }))
+  }
+
+  const toolCalls: ToolCall[] = Object.values(toolCallsMap).map((tc) => ({
+    id: tc.id,
+    name: tc.name,
+    args: safeParseArgs(tc.arguments),
+  }))
+
+  return {
+    text: fullText,
+    toolCalls,
+    rawMessages: [{ role: 'assistant', content: fullText, toolCalls }],
+    stopReason: finishReason,
+  }
+}
+
+export async function callWithToolsStreaming(
+  providerId: ProviderId,
+  apiKey: string,
+  model: string,
+  messages: ToolCallMessage[],
+  systemPrompt: string,
+  onTextDelta: (chunk: string) => void,
+  signal?: AbortSignal,
+): Promise<ToolCallResponse> {
+  switch (providerId) {
+    case 'anthropic':
+      return callAnthropicStreaming(apiKey, model, messages, systemPrompt, onTextDelta, signal)
+    case 'gemini': {
+      // Gemini streaming is complex — use non-streaming and deliver all at end
+      const response = await callGemini(apiKey, model, messages, systemPrompt)
+      if (response.text) onTextDelta(response.text)
+      return response
+    }
+    case 'openai':
+    case 'mistral':
+    case 'groq':
+    case 'ollama':
+      return callOpenAICompatStreaming(apiKey, model, messages, systemPrompt, API_URLS[providerId], onTextDelta, signal)
+    default:
+      throw new Error(`Tool calling not supported for: ${providerId}`)
+  }
 }
 
 export async function callWithTools(

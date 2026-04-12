@@ -1,4 +1,5 @@
 import { memo, useEffect, useState, useCallback } from 'react'
+import { Cpu, Coins } from 'lucide-react'
 import { MessageContent } from './MessageContent'
 import { ToolCallDisplay } from './ToolCallDisplay'
 import { PlanDisplay } from './PlanDisplay'
@@ -93,11 +94,35 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
         {/* Plan display */}
         {hasPlan && <PlanCard />}
 
+        {/* Agent round counter — shown while running */}
+        {message.isStreaming && message.agentRound && message.agentRound > 0 && (
+          <div className="flex items-center gap-1.5 mt-1 mb-1">
+            <Cpu className="w-3 h-3 text-orange-500 animate-pulse" />
+            <span className="text-[10px] text-orange-500 font-medium">Round {message.agentRound} / 15</span>
+          </div>
+        )}
+
         {message.toolCalls && message.toolCalls.length > 0 && (
           <div className="mt-2">
             <ToolCallDisplay calls={message.toolCalls} />
           </div>
         )}
+
+        {/* Token usage — shown after completion */}
+        {!message.isStreaming && message.usage && (message.usage.inputTokens > 0 || message.usage.outputTokens > 0) && (
+          <div className="flex items-center gap-2 mt-2 pt-2 border-t border-[var(--color-border)]">
+            <Coins className="w-3 h-3 text-[var(--color-muted-foreground)]" />
+            <span className="text-[10px] text-[var(--color-muted-foreground)]">
+              {message.usage.inputTokens.toLocaleString()} in · {message.usage.outputTokens.toLocaleString()} out
+            </span>
+            {message.usage.stopReason && message.usage.stopReason !== 'end_turn' && message.usage.stopReason !== 'stop' && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-muted)] text-[var(--color-muted-foreground)] ml-auto">
+                {message.usage.stopReason}
+              </span>
+            )}
+          </div>
+        )}
+
         {message.error && (
           <p className="text-xs text-[var(--color-destructive)] mt-2">Something went wrong. Please try again.</p>
         )}
