@@ -5,6 +5,7 @@ import { useWorkspaceStore } from '../stores/workspaceStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useVectorDbStore } from '../stores/vectordbStore'
 import { useRagStore } from '../stores/ragStore'
+import { useLocalAgentStore } from '../stores/localAgentStore'
 import { ragClient } from '../services/ragClient'
 import { usePermissionStore } from '../stores/permissionStore'
 import { useFileStore } from '../stores/fileStore'
@@ -222,6 +223,7 @@ async function runAgentLoop(
   contextText: string = '',
   pinnedText: string = '',
   ragText: string = '',
+  isProjectMode: boolean = false,
 ) {
   const allToolCalls: ToolCallRecord[] = []
   const toolSystemPrompt = agent.systemPrompt + `
@@ -306,12 +308,20 @@ CRITICAL RULES:
       // Execute safe tools in parallel
       if (safeTools.length > 0) {
         const safeResults = await Promise.all(safeTools.map(async (tc) => {
+          // Mark file as active in project mode
+          if (isProjectMode && (tc.name === 'write_file' || tc.name === 'edit_file') && tc.args['path']) {
+            useLocalAgentStore.getState().markFileActive(tc.args['path'] as string)
+          }
           const record: ToolCallRecord = { id: tc.id, name: tc.name, args: tc.args }
           const start = Date.now()
           const result = await executeTool(workspacePath, tc, agentName)
           record.result = result.content
           record.isError = result.isError
           record.durationMs = Date.now() - start
+          // Mark file done in project mode
+          if (isProjectMode && (tc.name === 'write_file' || tc.name === 'edit_file') && tc.args['path']) {
+            useLocalAgentStore.getState().addProjectFile(tc.args['path'] as string)
+          }
           return { record, tc, result }
         }))
 
@@ -348,6 +358,11 @@ CRITICAL RULES:
         }
         record.approved = true
 
+        // Track build status in project mode
+        if (isProjectMode && tc.name === 'run_terminal') {
+          useLocalAgentStore.getState().setBuildStatus('running')
+        }
+
         const start = Date.now()
         const result = await executeTool(workspacePath, tc, agentName)
         record.result = result.content
@@ -355,6 +370,18 @@ CRITICAL RULES:
         record.durationMs = Date.now() - start
         allToolCalls.push(record)
         convo.push({ role: 'tool', content: result.content, toolCallId: tc.id, name: tc.name })
+
+        // Detect build pass/fail in project mode
+        if (isProjectMode && tc.name === 'run_terminal') {
+          const exitCodeMatch = result.content.match(/exit code[:\s]+(\d+)/i)
+          const exitCode = exitCodeMatch ? parseInt(exitCodeMatch[1]) : (result.isError ? 1 : 0)
+          if (exitCode === 0) {
+            useLocalAgentStore.getState().setBuildStatus('passed')
+          } else {
+            useLocalAgentStore.getState().setBuildStatus('failed')
+            useLocalAgentStore.getState().incrementFixCycle()
+          }
+        }
 
         updateMessage(assistantId, {
           content: finalText || 'Working...',
@@ -409,7 +436,8 @@ export function useStreamingChat() {
     useRag = false,
     useTools = false,
     planMode = false,
-    reasonMode = false
+    reasonMode = false,
+    localAgentMode = false
   ) => {
     if (!workspace || !activeAgent) return
     const workspacePath = workspace.path
@@ -430,8 +458,8 @@ export function useStreamingChat() {
     addUserMessage(workspacePath, agentName, content, pinned.attachments?.length ? pinned.attachments : undefined)
     const assistantId = addAssistantPlaceholder()
 
-    const apiKey = await getDecryptedKey(workspacePath, providerId)
-    if (!apiKey) {
+    const apiKey = localAgentMode ? '' : await getDecryptedKey(workspacePath, providerId)
+    if (!apiKey && !localAgentMode) {
       updateMessage(assistantId, {
         content: 'No API key configured. Go to Settings → API Keys.',
         isStreaming: false, error: 'missing_key',
@@ -448,6 +476,14 @@ export function useStreamingChat() {
       agentConfig.systemPrompt += REASON_SYSTEM_PROMPT
     }
 
+    // Local agent mode: override provider to Ollama and use the selected agent model
+    if (localAgentMode) {
+      const localAgent = useLocalAgentStore.getState()
+      if (!localAgent.permissionGranted || !localAgent.selectedAgent) return
+      agentConfig.providerId = 'ollama'
+      agentConfig.modelId = localAgent.selectedAgent.model
+    }
+
     const abortController = new AbortController()
     setStreaming(true, abortController)
 
@@ -455,9 +491,10 @@ export function useStreamingChat() {
     const isPlanExecution = planMode && /^(next|go|continue|execute|yes|skip|stop)\b/i.test(content.trim())
 
     try {
-      if (useTools || isPlanExecution) {
+      if (useTools || isPlanExecution || localAgentMode) {
         // Agent mode OR plan execution: use tool calling
-        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext, contextText, pinned.text, rag.text)
+        const isProjectMode = localAgentMode && !!useLocalAgentStore.getState().projectName
+        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext, contextText, pinned.text, rag.text, isProjectMode)
       } else {
         await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext, contextText, pinned.text, rag.text, reasonMode)
       }

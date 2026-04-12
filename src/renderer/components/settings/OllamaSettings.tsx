@@ -47,88 +47,236 @@ const LAUNCH_AGENTS = [
 
 type SetupStep = 'checking' | 'not-installed' | 'installing' | 'starting' | 'ready'
 
-function LaunchAgentsSection() {
-  const [installingAgent, setInstallingAgent] = useState<string | null>(null)
-  const [installStatus, setInstallStatus] = useState('')
-  const [installedAgents, setInstalledAgents] = useState<Set<string>>(new Set())
+type NodeStatus = 'checking' | 'not-installed' | 'installing' | 'ready'
 
-  // Check which agents are already installed
+function LaunchAgentsSection() {
+  const [installStatus, setInstallStatus] = useState<Record<string, string>>({})
+  const [installedAgents, setInstalledAgents] = useState<Set<string>>(new Set())
+  const [checkingAgents, setCheckingAgents] = useState(true)
+  const [nodeStatus, setNodeStatus] = useState<NodeStatus>('checking')
+  const [nodeVersion, setNodeVersion] = useState('')
+  const [nodeInstallLog, setNodeInstallLog] = useState('')
+
+  // Sudo dialog state (shared for both Node install and agent install)
+  const [showSudo, setShowSudo] = useState(false)
+  const [sudoAgent, setSudoAgent] = useState<typeof LAUNCH_AGENTS[0] | null>(null)
+  const [sudoMode, setSudoMode] = useState<'node' | 'agent'>('agent')
+  const [sudoCommand, setSudoCommand] = useState('')
+  const [sudoTitle, setSudoTitle] = useState('')
+  const [sudoDesc, setSudoDesc] = useState('')
+
+  // Check Node.js, then agents
   useEffect(() => {
     async function check() {
-      const installed = new Set<string>()
-      for (const agent of LAUNCH_AGENTS) {
-        try {
-          // Check if the agent's model exists locally
-          const result = await bridge.terminal.exec('/', `ollama list 2>/dev/null | grep -i "${agent.id}"`, 5000)
-          if (result.exitCode === 0 && result.stdout.trim()) installed.add(agent.id)
-        } catch { /* not installed */ }
+      // 1. Check for Node.js / npm
+      try {
+        const nodeCheck = await bridge.terminal.exec(
+          '/',
+          'node --version 2>/dev/null && npm --version 2>/dev/null',
+          5000
+        )
+        if (nodeCheck.exitCode === 0 && nodeCheck.stdout.trim()) {
+          const ver = nodeCheck.stdout.trim().split('\n')[0]
+          setNodeVersion(ver)
+          setNodeStatus('ready')
+        } else {
+          setNodeStatus('not-installed')
+          setCheckingAgents(false)
+          return
+        }
+      } catch {
+        setNodeStatus('not-installed')
+        setCheckingAgents(false)
+        return
       }
+
+      // 2. Check which agents are installed via npm
+      const installed = new Set<string>()
+      try {
+        const result = await bridge.terminal.exec('/', 'npm list -g --depth=0 2>/dev/null', 8000)
+        for (const agent of LAUNCH_AGENTS) {
+          if (result.stdout.includes(agent.id)) installed.add(agent.id)
+        }
+      } catch { /* ok */ }
       setInstalledAgents(installed)
+      setCheckingAgents(false)
     }
     check()
   }, [])
 
-  async function handleInstall(agent: typeof LAUNCH_AGENTS[0]) {
-    setInstallingAgent(agent.id)
-    setInstallStatus(`Installing ${agent.name}...`)
-    try {
-      // ollama launch auto-downloads if not present — but it opens interactive mode
-      // So we pull the agent model first, then user can launch it
-      const result = await bridge.terminal.exec('/', `ollama pull ${agent.id}`, 300000)
-      if (result.exitCode === 0) {
-        setInstalledAgents((prev) => new Set([...prev, agent.id]))
-        setInstallStatus(`${agent.name} installed!`)
+  function setStatus(agentId: string, msg: string) {
+    setInstallStatus((prev) => ({ ...prev, [agentId]: msg }))
+  }
+
+  function handleInstallNode() {
+    // Try brew first (no sudo), fall back to official installer (needs sudo)
+    setSudoMode('node')
+    setSudoTitle('Install Node.js')
+    setSudoDesc('Installs Node.js via Homebrew (preferred) or the official installer. Requires your Mac password.')
+    // Try brew first; if brew isn't available, use the official pkg installer
+    setSudoCommand(
+      'which brew >/dev/null 2>&1 && brew install node || curl -fsSL https://nodejs.org/dist/lts/node-v20.19.0.pkg -o /tmp/node.pkg && installer -pkg /tmp/node.pkg -target /'
+    )
+    setShowSudo(true)
+  }
+
+  async function handleInstallAgent(agent: typeof LAUNCH_AGENTS[0]) {
+    setSudoMode('agent')
+    setSudoAgent(agent)
+    setSudoTitle(`Install ${agent.name}`)
+    setSudoDesc(`Installs ${agent.name} globally via npm. Requires your Mac password.`)
+    setSudoCommand(`npm install -g ${agent.id}`)
+    setShowSudo(true)
+  }
+
+  async function handleSudoResult(result: { stdout: string; stderr: string; exitCode: number }) {
+    setShowSudo(false)
+
+    if (sudoMode === 'node') {
+      const output = result.stdout + result.stderr
+      setNodeInstallLog(output)
+      // Re-check node after install attempt
+      const nodeCheck = await bridge.terminal.exec('/', 'node --version 2>/dev/null', 5000)
+      if (nodeCheck.exitCode === 0 && nodeCheck.stdout.trim()) {
+        setNodeVersion(nodeCheck.stdout.trim())
+        setNodeStatus('ready')
+        setNodeInstallLog('')
+        // Now check agents
+        const r = await bridge.terminal.exec('/', 'npm list -g --depth=0 2>/dev/null', 8000)
+        const installed = new Set<string>()
+        for (const agent of LAUNCH_AGENTS) {
+          if (r.stdout.includes(agent.id)) installed.add(agent.id)
+        }
+        setInstalledAgents(installed)
+        setCheckingAgents(false)
       } else {
-        setInstallStatus(`Failed: ${result.stderr.slice(0, 100)}`)
+        setNodeInstallLog(output || 'Node.js install failed. Visit https://nodejs.org to install manually.')
       }
-    } catch (err) {
-      setInstallStatus(`Error: ${err instanceof Error ? err.message : String(err)}`)
-    } finally {
-      setInstallingAgent(null)
-      setTimeout(() => setInstallStatus(''), 3000)
+      return
+    }
+
+    // Agent install
+    if (!sudoAgent) return
+    if (result.exitCode === 0) {
+      setInstalledAgents((prev) => new Set([...prev, sudoAgent.id]))
+      setStatus(sudoAgent.id, `${sudoAgent.name} installed! Launching...`)
+      handleLaunch(sudoAgent)
+    } else {
+      const err = result.stderr || result.stdout
+      setStatus(sudoAgent.id, `Install failed: ${err.slice(0, 150)}`)
     }
   }
 
   function handleLaunch(agent: typeof LAUNCH_AGENTS[0]) {
-    // Launch in terminal — this opens an interactive session
-    bridge.terminal.exec('/', `${agent.command} &`, 5000).catch(() => {})
+    const appleScript = `tell application "Terminal"
+      activate
+      do script "${agent.command}"
+    end tell`
+    bridge.terminal.exec('/', `osascript -e '${appleScript}'`, 10000).catch(() => {})
+    setStatus(agent.id, `${agent.name} opened in Terminal.app`)
+    setTimeout(() => setStatus(agent.id, ''), 5000)
   }
 
   return (
     <div className="border-t border-[var(--color-border)] pt-3">
+      <SudoDialog
+        open={showSudo}
+        onOpenChange={setShowSudo}
+        title={sudoTitle}
+        description={sudoDesc}
+        command={sudoCommand}
+        timeoutMs={180000}
+        onResult={handleSudoResult}
+      />
+
       <p className="text-xs font-semibold text-[var(--color-muted-foreground)] uppercase tracking-wide mb-1">Coding Agents</p>
-      <p className="text-[10px] text-[var(--color-muted-foreground)] mb-2">AI coding tools powered by Ollama. Install and launch from here.</p>
-      <div className="space-y-1.5">
-        {LAUNCH_AGENTS.map((agent) => {
-          const installed = installedAgents.has(agent.id)
-          const isInstalling = installingAgent === agent.id
-          return (
-            <div key={agent.id} className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-card)]">
-              <div className="flex-1 min-w-0">
-                <span className="text-xs font-medium">{agent.name}</span>
-                <p className="text-[10px] text-[var(--color-muted-foreground)]">{agent.desc}</p>
-              </div>
-              {isInstalling ? (
-                <span className="flex items-center gap-1 text-[10px] text-blue-500">
-                  <Loader2 className="w-3 h-3 animate-spin" /> Installing...
-                </span>
-              ) : installed ? (
-                <div className="flex items-center gap-1">
-                  <span className="text-[10px] text-green-500">Ready</span>
-                  <Button variant="ghost" size="sm" onClick={() => handleLaunch(agent)} className="h-6 text-[10px] gap-1 px-2">
-                    <ExternalLink className="w-3 h-3" /> Launch
-                  </Button>
-                </div>
-              ) : (
-                <Button variant="ghost" size="sm" onClick={() => handleInstall(agent)} className="h-6 text-[10px] gap-1 px-2">
-                  <Download className="w-3 h-3" /> Install
-                </Button>
-              )}
+      <p className="text-[10px] text-[var(--color-muted-foreground)] mb-2">
+        Interactive CLI coding agents powered by Ollama. They open in Terminal.app — not usable via the chat window API.
+      </p>
+
+      {/* Node.js status */}
+      {nodeStatus === 'checking' && (
+        <div className="flex items-center gap-2 text-xs text-[var(--color-muted-foreground)] mb-2">
+          <Loader2 className="w-3 h-3 animate-spin" /> Checking Node.js...
+        </div>
+      )}
+
+      {nodeStatus === 'not-installed' && (
+        <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/5 p-3 mb-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <XCircle className="w-4 h-4 text-yellow-500 shrink-0" />
+            <div>
+              <p className="text-xs font-medium">Node.js Not Found</p>
+              <p className="text-[10px] text-[var(--color-muted-foreground)]">Node.js and npm are required to install coding agents.</p>
             </div>
-          )
-        })}
-      </div>
-      {installStatus && <p className="text-[10px] text-blue-500 mt-1.5">{installStatus}</p>}
+          </div>
+          <div className="flex gap-2">
+            <Button size="sm" onClick={handleInstallNode} className="gap-1.5 h-7 text-xs">
+              <Lock className="w-3 h-3" /> Install Node.js
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => window.open('https://nodejs.org', '_blank')} className="h-7 text-xs gap-1">
+              <ExternalLink className="w-3 h-3" /> nodejs.org
+            </Button>
+          </div>
+          {nodeInstallLog && (
+            <pre className="text-[10px] font-mono bg-[var(--color-muted)] p-2 rounded overflow-auto max-h-[100px]">{nodeInstallLog}</pre>
+          )}
+        </div>
+      )}
+
+      {nodeStatus === 'installing' && (
+        <div className="flex items-center gap-2 text-xs mb-2">
+          <Loader2 className="w-3 h-3 animate-spin text-blue-500" /> Installing Node.js...
+        </div>
+      )}
+
+      {nodeStatus === 'ready' && (
+        <div className="flex items-center gap-1.5 text-[10px] text-green-500 mb-2">
+          <CheckCircle2 className="w-3 h-3" />
+          Node.js {nodeVersion} ready
+        </div>
+      )}
+
+      {/* Agents list — only show when Node is ready */}
+      {nodeStatus === 'ready' && (
+        <div className="space-y-1.5">
+          {LAUNCH_AGENTS.map((agent) => {
+            const installed = installedAgents.has(agent.id)
+            const status = installStatus[agent.id]
+            return (
+              <div key={agent.id} className="flex-col gap-1 px-2.5 py-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-card)]">
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <span className="text-xs font-medium">{agent.name}</span>
+                    <p className="text-[10px] text-[var(--color-muted-foreground)]">{agent.desc}</p>
+                  </div>
+                  {checkingAgents ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-[var(--color-muted-foreground)]" />
+                  ) : installed ? (
+                    <Button variant="ghost" size="sm" onClick={() => handleLaunch(agent)} className="h-6 text-[10px] gap-1 px-2">
+                      <ExternalLink className="w-3 h-3" /> Launch
+                    </Button>
+                  ) : (
+                    <Button variant="ghost" size="sm" onClick={() => handleInstallAgent(agent)} className="h-6 text-[10px] gap-1 px-2 text-emerald-600">
+                      <Download className="w-3 h-3" /> Install
+                    </Button>
+                  )}
+                </div>
+                {installed && (
+                  <p className="text-[10px] text-[var(--color-muted-foreground)] mt-1 leading-relaxed">
+                    A Terminal window will open asking you to <strong>select a model</strong>. Pick a <code className="bg-[var(--color-muted)] px-0.5 rounded">:cloud</code> model (instant, uses cloud API) or a local model (requires download).
+                  </p>
+                )}
+                {status && <p className="text-[10px] text-blue-500 mt-0.5">{status}</p>}
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      <p className="text-[10px] text-[var(--color-muted-foreground)] mt-1.5">
+        💡 To use AI in the chat window, install a model above (e.g. llama3.2) and use Local Agent mode.
+      </p>
     </div>
   )
 }

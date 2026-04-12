@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect, type KeyboardEvent } from 'react'
 import {
   Send, Square, X, Database, ClipboardList, Wrench, Brain,
-  Search, Trash2, FileText, Pin, FolderOpen, Terminal, Bot, Zap, BookOpen, RefreshCw,
+  Search, Trash2, FileText, Pin, FolderOpen, Terminal, Bot, Zap, BookOpen, RefreshCw, Plus,
 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useChatStore } from '../../stores/chatStore'
@@ -9,6 +9,7 @@ import { useFileStore } from '../../stores/fileStore'
 import { useVectorDbStore } from '../../stores/vectordbStore'
 import { useRagStore } from '../../stores/ragStore'
 import { useModeStore } from '../../stores/modeStore'
+import { useLocalAgentStore } from '../../stores/localAgentStore'
 import { useStreamingChat } from '../../hooks/useStreamingChat'
 import type { ChatMode } from '../../types/modes'
 
@@ -33,6 +34,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { name: '/reason', description: 'Switch to Reason mode (deep thinking)', icon: Brain, color: 'text-cyan-500', action: 'mode', mode: 'reason' },
   { name: '/plan', description: 'Switch to Plan mode (step-by-step)', icon: ClipboardList, color: 'text-violet-500', action: 'mode', mode: 'plan' },
   { name: '/agent', description: 'Switch to Agent mode (tools)', icon: Wrench, color: 'text-orange-500', action: 'mode', mode: 'agent' },
+  { name: '/local', description: 'Switch to Local Agent mode (Ollama)', icon: Database, color: 'text-emerald-500', action: 'mode', mode: 'local-agent' },
   { name: '/next', description: 'Execute next plan step', icon: Zap, color: 'text-violet-500', action: 'send', sendText: 'Execute the next step in the plan.' },
   { name: '/skip', description: 'Skip current plan step', icon: Zap, color: 'text-yellow-500', action: 'send', sendText: 'Skip the current step in the plan.' },
   { name: '/search', description: 'Search workspace files', icon: Search, color: 'text-blue-500', action: 'send', sendText: '/search ' },
@@ -44,6 +46,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { name: '/recall', description: 'Search agent memory', icon: BookOpen, color: 'text-purple-500', action: 'send', sendText: 'What do you remember about ' },
   { name: '/clear', description: 'Clear chat history', icon: Trash2, color: 'text-red-400', action: 'action', actionId: 'clear' },
   { name: '/sync', description: 'Sync RAG index', icon: RefreshCw, color: 'text-green-500', action: 'action', actionId: 'sync' },
+  { name: '/new', description: 'Create a new project with local agent', icon: Plus, color: 'text-emerald-500', action: 'action', actionId: 'newProject' },
 ]
 
 // ── Component ───────────────────────────────────────────────────────────────
@@ -57,6 +60,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
   const { pinnedFiles, unpinFile } = useFileStore()
   const { config: vdbConfig } = useVectorDbStore()
   const { setMode } = useModeStore()
+  const { openProjectWizard } = useLocalAgentStore()
   const { sendMessage } = useStreamingChat()
 
   const ragReady = useRagStore((s) => s.isReady)
@@ -113,6 +117,9 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
         const ws = require('../../stores/workspaceStore').useWorkspaceStore.getState().workspace
         if (ws) useRagStore.getState().syncWorkspace(ws.path)
       }
+      if (cmd.actionId === 'newProject') {
+        openProjectWizard()
+      }
       return
     }
   }
@@ -129,7 +136,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
 
     setValue('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
-    await sendMessage(text, pinnedFiles, ragActive, mode === 'agent', mode === 'plan', mode === 'reason')
+    await sendMessage(text, pinnedFiles, ragActive, mode === 'agent', mode === 'plan', mode === 'reason', mode === 'local-agent')
   }, [value, isStreaming, sendMessage, pinnedFiles, ragActive, mode])
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -221,6 +228,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
             mode === 'plan' ? 'Describe what to plan, or type / for commands...'
             : mode === 'agent' ? 'Tell the agent what to do, or type / for commands...'
             : mode === 'reason' ? 'Ask a question, or type / for commands...'
+            : mode === 'local-agent' ? 'Chat with local Ollama agent...'
             : 'Type a message or / for commands...'
           }
           rows={1}
@@ -270,6 +278,11 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
         {mode === 'agent' && (
           <p className="text-xs text-orange-500 flex items-center gap-1">
             <Wrench className="w-3 h-3" /> Agent mode — tools + terminal
+          </p>
+        )}
+        {mode === 'local-agent' && (
+          <p className="text-xs text-emerald-500 flex items-center gap-1">
+            <Database className="w-3 h-3" /> Local agent — runs on your Mac, no data sent externally
           </p>
         )}
         {ragActive && (
