@@ -36,7 +36,7 @@ export interface ToolResult {
 export const WORKSPACE_TOOLS: ToolDef[] = [
   {
     name: 'read_file',
-    description: 'Read the contents of a file. Returns the full text content of the file.',
+    description: 'Read a file. Returns full text content.',
     parameters: {
       type: 'object',
       properties: {
@@ -47,7 +47,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   },
   {
     name: 'write_file',
-    description: 'Create or overwrite a file. BOTH "path" and "content" are REQUIRED in the same call. Generate the full file text and pass it as the "content" argument. Never call this with just a path.',
+    description: 'Create or overwrite a file. path + content both required. content must be the COMPLETE file text.',
     parameters: {
       type: 'object',
       properties: {
@@ -59,7 +59,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   },
   {
     name: 'edit_file',
-    description: 'Edit a file by replacing a specific text snippet with new text. Use this instead of write_file when you only need to change part of a file. The old_text must match EXACTLY (including whitespace and indentation).',
+    description: 'Replace exact text in a file. old_text must match exactly (whitespace included). Prefer over write_file for partial changes.',
     parameters: {
       type: 'object',
       properties: {
@@ -72,7 +72,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   },
   {
     name: 'list_files',
-    description: 'List all files and directories in a workspace directory. Returns a tree with file names.',
+    description: 'List files and directories. Omit path for workspace root.',
     parameters: {
       type: 'object',
       properties: {
@@ -82,7 +82,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   },
   {
     name: 'delete_file',
-    description: 'Delete a file or directory. This is permanent and cannot be undone.',
+    description: 'Delete a file or directory permanently.',
     parameters: {
       type: 'object',
       properties: {
@@ -94,7 +94,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   },
   {
     name: 'run_terminal',
-    description: 'Run a shell command in the workspace directory. The user will be asked to approve before execution.',
+    description: 'Run a shell command in the workspace. Requires user approval.',
     parameters: {
       type: 'object',
       properties: {
@@ -108,12 +108,12 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   // ── Git tools (read-only, no permission needed) ───────────────────────────
   {
     name: 'git_status',
-    description: 'Get the current git status showing modified, staged, and untracked files.',
+    description: 'Current git status: modified, staged, untracked files.',
     parameters: { type: 'object', properties: {} },
   },
   {
     name: 'git_diff',
-    description: 'Get the git diff showing changes. Can show all changes or changes for a specific file.',
+    description: 'Git diff for all changes or a specific file.',
     parameters: {
       type: 'object',
       properties: {
@@ -124,7 +124,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   },
   {
     name: 'git_log',
-    description: 'Get recent git commit history.',
+    description: 'Recent git commit history.',
     parameters: {
       type: 'object',
       properties: {
@@ -136,7 +136,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   // ── Search tool ───────────────────────────────────────────────────────────
   {
     name: 'search_files',
-    description: 'Search for a text pattern across all files in the workspace using git grep. Returns matching lines with file paths and line numbers.',
+    description: 'Regex search across workspace files. Returns matching lines with paths and line numbers.',
     parameters: {
       type: 'object',
       properties: {
@@ -149,7 +149,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   // ── Batch read ────────────────────────────────────────────────────────────
   {
     name: 'batch_read',
-    description: 'Read multiple files at once. More efficient than calling read_file multiple times.',
+    description: 'Read multiple files in one call.',
     parameters: {
       type: 'object',
       properties: {
@@ -161,7 +161,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   // ── Patch tool ────────────────────────────────────────────────────────────
   {
     name: 'create_patch',
-    description: 'Generate a unified diff patch showing what changes would be made to a file. Does NOT apply the changes — just previews them.',
+    description: 'Preview a diff without applying it.',
     parameters: {
       type: 'object',
       properties: {
@@ -175,7 +175,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   // ── Memory tools ──────────────────────────────────────────────────────
   {
     name: 'remember',
-    description: 'Store an important fact, preference, or instruction in persistent memory. This will be recalled in future conversations.',
+    description: 'Store a fact, preference, or instruction in persistent memory.',
     parameters: {
       type: 'object',
       properties: {
@@ -187,7 +187,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   },
   {
     name: 'recall',
-    description: 'Search persistent memory for previously stored facts, preferences, or instructions.',
+    description: 'Search persistent memory. Omit query to list all.',
     parameters: {
       type: 'object',
       properties: {
@@ -198,7 +198,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   // ── Workspace search (full-text, no external DB needed) ────────────────
   {
     name: 'search_workspace',
-    description: 'Search the workspace using full-text search with TF-IDF ranking. Works without any external database. Good for finding files by content.',
+    description: 'Full-text TF-IDF search across workspace. No external DB needed.',
     parameters: {
       type: 'object',
       properties: {
@@ -211,7 +211,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   // ── Data analysis tool ────────────────────────────────────────────────
   {
     name: 'analyze_data',
-    description: 'Analyze a CSV or JSON data file. Returns summary statistics: row count, column types, value ranges, null counts.',
+    description: 'Analyze a CSV or JSON file. Returns stats: row count, types, ranges, nulls.',
     parameters: {
       type: 'object',
       properties: {
@@ -223,7 +223,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   // ── Log search tool ───────────────────────────────────────────────────
   {
     name: 'search_logs',
-    description: 'Search log files for patterns. Returns matching lines with timestamps.',
+    description: 'Search a log file by regex pattern.',
     parameters: {
       type: 'object',
       properties: {

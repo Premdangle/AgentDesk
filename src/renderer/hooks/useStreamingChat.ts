@@ -87,7 +87,7 @@ async function resolveInstructions(workspacePath: string): Promise<string> {
   } catch { return '' }
 }
 
-async function resolveContext(workspacePath: string, agentName: string): Promise<string> {
+async function resolveContext(workspacePath: string, agentName: string, query = ''): Promise<string> {
   try {
     const [globalCtx, agentCtx] = await Promise.all([
       bridge.globalContext.readAll(workspacePath),
@@ -95,6 +95,25 @@ async function resolveContext(workspacePath: string, agentName: string): Promise
     ])
     const allCtx = [...globalCtx, ...agentCtx]
     if (allCtx.length === 0) return ''
+
+    // If RAG backend is ready and we have a query, use it to select only relevant chunks
+    const ragStore = useRagStore.getState()
+    if (query && ragStore.isReady && ragClient.isConnected) {
+      const chunks = allCtx.map((f) => ({
+        text: f.content,
+        source: `context:${f.name}`,
+        sourceType: 'context_file' as const,
+      }))
+      const selected = await ragClient.optimizeContext(query, workspacePath, agentName, chunks, 4000)
+      if (selected.length > 0) {
+        // Sort by score desc, build context block with only relevant files
+        return '\n\n<context_data>\n' +
+          selected.map((s) => `<context_file name="${s.source.replace('context:', '')}" relevance="${s.score.toFixed(2)}">\n${s.text}\n</context_file>`).join('\n\n') +
+          '\n</context_data>'
+      }
+    }
+
+    // Fallback: inject all context files as before
     return '\n\n<context_data>\n' +
       allCtx.map((f) => `<context_file name="${f.name}">\n${f.content}\n</context_file>`).join('\n\n') +
       '\n</context_data>'
@@ -487,7 +506,7 @@ export function useStreamingChat() {
 
     // Build full context in parallel — each resolver catches its own errors
     const [contextText, pinned, rag, memoryContext, instructionsText] = await Promise.all([
-      resolveContext(workspacePath, agentName).catch(() => ''),
+      resolveContext(workspacePath, agentName, content).catch(() => ''),
       resolvePinnedFiles(workspacePath, pinnedFiles).catch(() => ({ attachments: [] as AgentMessage['attachments'], text: '' })),
       useRag ? resolveRag(workspacePath, content, vectordb).catch(() => ({ text: '', results: [] as SearchResult[] })) : { text: '', results: [] as SearchResult[] },
       resolveMemory(workspacePath, agentName).catch(() => ''),

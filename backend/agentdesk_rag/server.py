@@ -53,12 +53,13 @@ def create_app(workspace_path: str) -> FastAPI:
     app.state.embedding_provider = get_embedding_provider("local")
 
     # Register routes
-    from .routes import health, connections, search, indexing, embeddings, training
+    from .routes import health, connections, search, indexing, embeddings, training, context
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(connections.router, prefix="/api/v1")
     app.include_router(search.router, prefix="/api/v1")
     app.include_router(indexing.router, prefix="/api/v1")
     app.include_router(embeddings.router, prefix="/api/v1")
     app.include_router(training.router, prefix="/api/v1")
+    app.include_router(context.router, prefix="/api/v1")
 
     return app

@@ -115,6 +115,43 @@ class RagClient {
       assistant_message: assistantMessage,
     })
   }
+  // ── Context optimization ───────────────────────────────────────────────
+
+  async optimizeContext(
+    query: string,
+    workspacePath: string,
+    agentName: string,
+    chunks: Array<{ text: string; source: string; sourceType: string }>,
+    tokenBudget = 4000,
+  ): Promise<Array<{ text: string; source: string; sourceType: string; score: number; tokens: number }>> {
+    if (!this.baseUrl) return []
+    try {
+      const data = await Promise.race([
+        this.request<{
+          selected: Array<{ text: string; source: string; source_type: string; score: number; tokens: number }>
+        }>('POST', '/context/optimize', {
+          query,
+          workspace_path: workspacePath,
+          agent_name: agentName,
+          token_budget: tokenBudget,
+          chunks: chunks.map((c) => ({ text: c.text, source: c.source, source_type: c.sourceType })),
+          include_workspace: true,
+          top_k_workspace: 8,
+          relevance_threshold: 0.10,
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 8_000)),
+      ])
+      return (data.selected ?? []).map((s) => ({
+        text: s.text,
+        source: s.source,
+        sourceType: s.source_type,
+        score: s.score,
+        tokens: s.tokens,
+      }))
+    } catch {
+      return []
+    }
+  }
 }
 
 export const ragClient = new RagClient()

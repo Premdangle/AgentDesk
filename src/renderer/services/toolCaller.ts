@@ -35,6 +35,12 @@ export interface ToolCallResponse {
   stopReason?: string
 }
 
+// ── Token budget constants ───────────────────────────────────────────────────
+
+/** Max chars kept per tool result in conversation history. Prevents re-sending
+ *  large file contents on every subsequent agent loop round. ~4 chars ≈ 1 token. */
+const MAX_TOOL_RESULT_CHARS = 6000  // ~1500 tokens
+
 // ── Convert tool defs to provider formats ────────────────────────────────────
 
 function toAnthropicTools(tools: ToolDef[]) {
@@ -60,12 +66,21 @@ function toGeminiTools(tools: ToolDef[]) {
   }))}]
 }
 
+/** Anthropic tools with cache_control on the last tool — caches the entire tools array */
+function toAnthropicToolsCached(tools: ToolDef[]) {
+  return tools.map((t, i) => ({
+    name: t.name,
+    description: t.description,
+    input_schema: t.parameters,
+    ...(i === tools.length - 1 ? { cache_control: { type: 'ephemeral' } } : {}),
+  }))
+}
+
 // ── Provider-specific callers ────────────────────────────────────────────────
 
 async function callAnthropic(
   apiKey: string, model: string, messages: ToolCallMessage[], systemPrompt: string
 ): Promise<ToolCallResponse> {
-  // Convert messages to Anthropic format
   const anthropicMsgs = messagesToAnthropic(messages)
 
   const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -74,13 +89,15 @@ async function callAnthropic(
       'x-api-key': apiKey,
       'content-type': 'application/json',
       'anthropic-version': '2023-06-01',
+      'anthropic-beta': 'prompt-caching-2024-07-31',
       'anthropic-dangerous-direct-browser-access': 'true',
     },
     body: JSON.stringify({
       model,
       max_tokens: 4096,
-      system: systemPrompt,
-      tools: toAnthropicTools(WORKSPACE_TOOLS),
+      // Cache the system prompt — stable across all rounds in a loop
+      system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
+      tools: toAnthropicToolsCached(WORKSPACE_TOOLS),
       messages: anthropicMsgs,
     }),
   })
@@ -134,7 +151,10 @@ function messagesToAnthropic(messages: ToolCallMessage[]) {
       }
       result.push({ role: 'assistant', content })
     } else if (m.role === 'tool') {
-      result.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: m.toolCallId, content: m.content }] })
+      const truncated = m.content.length > MAX_TOOL_RESULT_CHARS
+        ? m.content.slice(0, MAX_TOOL_RESULT_CHARS) + `\n[...truncated ${m.content.length - MAX_TOOL_RESULT_CHARS} chars]`
+        : m.content
+      result.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: m.toolCallId, content: truncated }] })
     }
   }
   return result
@@ -199,7 +219,10 @@ function messagesToOpenAI(messages: ToolCallMessage[], systemPrompt: string) {
       }
       result.push(msg)
     } else if (m.role === 'tool') {
-      result.push({ role: 'tool', tool_call_id: m.toolCallId, content: m.content })
+      const truncated = m.content.length > MAX_TOOL_RESULT_CHARS
+        ? m.content.slice(0, MAX_TOOL_RESULT_CHARS) + `\n[...truncated ${m.content.length - MAX_TOOL_RESULT_CHARS} chars]`
+        : m.content
+      result.push({ role: 'tool', tool_call_id: m.toolCallId, content: truncated })
     }
   }
   return result
@@ -291,13 +314,14 @@ async function callAnthropicStreaming(
       'x-api-key': apiKey,
       'content-type': 'application/json',
       'anthropic-version': '2023-06-01',
+      'anthropic-beta': 'prompt-caching-2024-07-31',
       'anthropic-dangerous-direct-browser-access': 'true',
     },
     body: JSON.stringify({
       model,
       max_tokens: 4096,
-      system: systemPrompt,
-      tools: toAnthropicTools(WORKSPACE_TOOLS),
+      system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
+      tools: toAnthropicToolsCached(WORKSPACE_TOOLS),
       messages: anthropicMsgs,
       stream: true,
     }),
