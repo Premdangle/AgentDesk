@@ -21,6 +21,7 @@ function invoke<T>(channel: string, payload?: unknown): Promise<T> {
 export const bridge = {
   workspace: {
     openDialog: () => invoke<WorkspaceInfo | null>(IPC.WORKSPACE_OPEN_DIALOG),
+    pickFolder: (title?: string) => invoke<string | null>(IPC.WORKSPACE_PICK_FOLDER, { title }),
     create: (name: string) => invoke<WorkspaceInfo | null>(IPC.WORKSPACE_CREATE, { name }),
     openPath: (path: string) => invoke<WorkspaceInfo | null>(IPC.WORKSPACE_OPEN_PATH, { path }),
     close: () => invoke<null>(IPC.WORKSPACE_CLOSE),
@@ -389,32 +390,6 @@ export const bridge = {
       invoke<void>(IPC.SKILLS_INSTALL_FROM_LIBRARY, { skillFolderPath, workspacePath }),
   },
 
-  swarm: {
-    start: (cwd: string, objective: string, maxAgents: number, providerConfig: { provider: string; model: string; endpoint?: string; apiKey?: string }) =>
-      invoke<void>(IPC.SWARM_START, { cwd, objective, maxAgents, providerConfig }),
-    stop: () => invoke<void>(IPC.SWARM_STOP),
-    status: () => invoke<{ status: 'running' | 'idle'; rufloInstalled: boolean }>(IPC.SWARM_STATUS),
-  },
-
-  codeGraph: {
-    status: (workspacePath: string) =>
-      invoke<{ pythonFound: boolean; pythonVersion?: string; graphInstalled: boolean; cliVersion?: string; graphBuilt: boolean }>(IPC.CODE_GRAPH_STATUS, { workspacePath }),
-    build: (workspacePath: string) =>
-      invoke<void>(IPC.CODE_GRAPH_BUILD, { workspacePath }),
-    update: (workspacePath: string) =>
-      invoke<void>(IPC.CODE_GRAPH_UPDATE, { workspacePath }),
-    stats: (workspacePath: string) =>
-      invoke<{ total_nodes: number; total_edges: number; files: number; nodes_by_kind: Record<string, number>; edges_by_kind: Record<string, number>; languages: Record<string, number>; last_updated: string } | null>(IPC.CODE_GRAPH_STATS, { workspacePath }),
-    blastRadius: (workspacePath: string, filePaths: string[]) =>
-      invoke<{ changed_files: string[]; changed_nodes: Array<{name: string; kind: string; file: string}>; impacted_files: string[]; risk_score: number; test_gaps: Array<{name: string; file: string}>; flows_affected: string[] } | null>(IPC.CODE_GRAPH_BLAST_RADIUS, { workspacePath, filePaths }),
-    search: (workspacePath: string, query: string, limit?: number) =>
-      invoke<Array<{ name: string; kind: string; file: string; line: number; snippet?: string }>>(IPC.CODE_GRAPH_SEARCH, { workspacePath, query, limit }),
-    visualize: (workspacePath: string) =>
-      invoke<string>(IPC.CODE_GRAPH_VISUALIZE, { workspacePath }),
-    install: () =>
-      invoke<void>(IPC.CODE_GRAPH_INSTALL),
-  },
-
   n8n: {
     checkNode: () =>
       invoke<{ found: boolean; version?: string; path?: string }>(IPC.N8N_CHECK_NODE),
@@ -459,13 +434,5 @@ export const bridge = {
       window.electron.on(IPC.FILE_CHANGED, listener as (...args: unknown[]) => void),
     indexUpdated: (listener: (payload: { workspacePath: string }) => void) =>
       window.electron.on(IPC.INDEX_UPDATED, listener as (...args: unknown[]) => void),
-    swarmOutput: (listener: (line: string) => void) =>
-      window.electron.on(IPC.SWARM_OUTPUT, listener as (...args: unknown[]) => void),
-    swarmStopped: (listener: (exitCode: number) => void) =>
-      window.electron.on(IPC.SWARM_STOPPED, listener as (...args: unknown[]) => void),
-    codeGraphBuildProgress: (listener: (msg: string) => void) =>
-      window.electron.on(IPC.CODE_GRAPH_BUILD_PROGRESS, listener as (...args: unknown[]) => void),
-    codeGraphInstallProgress: (listener: (msg: string) => void) =>
-      window.electron.on(IPC.CODE_GRAPH_INSTALL_PROGRESS, listener as (...args: unknown[]) => void),
   },
 }

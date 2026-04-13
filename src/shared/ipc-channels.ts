@@ -1,6 +1,7 @@
 export const IPC = {
   // Workspace
   WORKSPACE_OPEN_DIALOG: 'workspace:openDialog',
+  WORKSPACE_PICK_FOLDER: 'workspace:pickFolder',
   WORKSPACE_CREATE: 'workspace:create',
   WORKSPACE_OPEN_PATH: 'workspace:openPath',
   WORKSPACE_CLOSE: 'workspace:close',
@@ -217,29 +218,9 @@ export const IPC = {
   SKILLS_SAVE_CUSTOM: 'skills:saveCustom',
   SKILLS_DELETE_CUSTOM: 'skills:deleteCustom',
 
-  // Code Graph (code-review-graph)
-  CODE_GRAPH_STATUS: 'codeGraph:status',
-  CODE_GRAPH_BUILD: 'codeGraph:build',
-  CODE_GRAPH_UPDATE: 'codeGraph:update',
-  CODE_GRAPH_STATS: 'codeGraph:stats',
-  CODE_GRAPH_BLAST_RADIUS: 'codeGraph:blastRadius',
-  CODE_GRAPH_SEARCH: 'codeGraph:search',
-  CODE_GRAPH_VISUALIZE: 'codeGraph:visualize',
-  CODE_GRAPH_BUILD_PROGRESS: 'codeGraph:buildProgress',
-  CODE_GRAPH_INSTALL: 'codeGraph:install',
-  CODE_GRAPH_INSTALL_PROGRESS: 'codeGraph:installProgress',
-
   // Skills library (claude-skills)
   SKILLS_BROWSE_LIBRARY: 'skills:browseLibrary',
   SKILLS_INSTALL_FROM_LIBRARY: 'skills:installFromLibrary',
-
-  // Swarm (ruflo / claude-flow)
-  SWARM_START: 'swarm:start',
-  SWARM_STOP: 'swarm:stop',
-  SWARM_STATUS: 'swarm:status',
-  // Push events
-  SWARM_OUTPUT: 'swarm:output',
-  SWARM_STOPPED: 'swarm:stopped',
 
   // n8n local server
   N8N_CHECK_NODE: 'n8n:checkNode',

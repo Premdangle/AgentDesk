@@ -6,7 +6,7 @@ import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useAgentStore } from '../../stores/agentStore'
 import { bridge } from '../../bridge/electron'
 
-const CLAUDE_SKILLS_PATH = '/Users/premdangle/Desktop/claude-skills'
+const SKILLS_LIBRARY_PATH_KEY = 'skillsLibraryPath'
 
 const SKILL_ICONS: Record<string, typeof Zap> = {
   FlaskConical,
@@ -197,30 +197,46 @@ export function SkillsPanel() {
   const [librarySkills, setLibrarySkills] = useState<LibrarySkill[]>([])
   const [libraryLoading, setLibraryLoading] = useState(false)
   const [libraryQuery, setLibraryQuery] = useState('')
+  const [libraryPath, setLibraryPath] = useState<string>('')
 
   useEffect(() => {
     if (workspace) {
       load(workspace.path, activeAgent?.name ?? '')
+      // Load saved library path from settings
+      bridge.config.get(workspace.path).then((cfg) => {
+        const saved = (cfg.settings as Record<string, unknown>)[SKILLS_LIBRARY_PATH_KEY] as string | undefined
+        if (saved) setLibraryPath(saved)
+      }).catch(() => {})
     }
   }, [workspace, activeAgent, load])
 
-  const loadLibrary = useCallback(async () => {
+  const loadLibrary = useCallback(async (overridePath?: string) => {
+    const p = overridePath ?? libraryPath
+    if (!p) return
     setLibraryLoading(true)
     try {
-      const results = await bridge.skills.browseLibrary(CLAUDE_SKILLS_PATH)
+      const results = await bridge.skills.browseLibrary(p)
       setLibrarySkills(results)
     } catch {
       setLibrarySkills([])
     } finally {
       setLibraryLoading(false)
     }
-  }, [])
+  }, [libraryPath])
+
+  async function handlePickLibraryFolder() {
+    const picked = await bridge.workspace.pickFolder('Select claude-skills Library Folder')
+    if (!picked || !workspace) return
+    setLibraryPath(picked)
+    await bridge.config.setSetting(workspace.path, SKILLS_LIBRARY_PATH_KEY, picked)
+    loadLibrary(picked)
+  }
 
   useEffect(() => {
-    if (activeTab === 'library' && librarySkills.length === 0) {
+    if (activeTab === 'library' && librarySkills.length === 0 && libraryPath) {
       loadLibrary()
     }
-  }, [activeTab, librarySkills.length, loadLibrary])
+  }, [activeTab, librarySkills.length, loadLibrary, libraryPath])
 
   if (!workspace) {
     return <p className="text-sm text-muted-foreground">Open a workspace to manage skills.</p>
@@ -353,15 +369,24 @@ export function SkillsPanel() {
             Browse 235 production-ready skills from the claude-skills library. Click "Install" to add any skill to your workspace.
           </p>
 
-          {/* Search */}
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-            <input
-              className="w-full text-xs rounded-lg border border-(--color-border) bg-(--color-background) pl-8 pr-3 py-1.5 placeholder:text-muted-foreground"
-              placeholder="Search skills..."
-              value={libraryQuery}
-              onChange={(e) => setLibraryQuery(e.target.value)}
-            />
+          {/* Library path + Search */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handlePickLibraryFolder}
+              className="shrink-0 text-xs px-2.5 py-1.5 rounded border border-(--color-border) text-muted-foreground hover:text-(--color-foreground) transition-colors truncate max-w-[180px]"
+              title={libraryPath || 'Select library folder'}
+            >
+              {libraryPath ? libraryPath.split('/').pop() : 'Select folder…'}
+            </button>
+            <div className="relative flex-1">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+              <input
+                className="w-full text-xs rounded-lg border border-(--color-border) bg-(--color-background) pl-8 pr-3 py-1.5 placeholder:text-muted-foreground"
+                placeholder="Search skills..."
+                value={libraryQuery}
+                onChange={(e) => setLibraryQuery(e.target.value)}
+              />
+            </div>
           </div>
 
           {libraryLoading ? (
@@ -370,9 +395,18 @@ export function SkillsPanel() {
               Loading library...
             </div>
           ) : librarySkills.length === 0 ? (
-            <div className="text-sm text-muted-foreground text-center py-6">
-              <p>claude-skills library not found at</p>
-              <p className="font-mono text-xs mt-1">{CLAUDE_SKILLS_PATH}</p>
+            <div className="text-sm text-muted-foreground text-center py-6 space-y-3">
+              {libraryPath ? (
+                <p>No skills found at <span className="font-mono text-xs">{libraryPath}</span></p>
+              ) : (
+                <p>Select a folder containing claude-skills to browse the library.</p>
+              )}
+              <button
+                onClick={handlePickLibraryFolder}
+                className="text-xs px-3 py-1.5 rounded border border-(--color-border) hover:border-(--color-primary)/50 transition-colors"
+              >
+                {libraryPath ? 'Change Folder' : 'Select Library Folder'}
+              </button>
             </div>
           ) : filteredLibrary.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-4">No skills match "{libraryQuery}"</p>

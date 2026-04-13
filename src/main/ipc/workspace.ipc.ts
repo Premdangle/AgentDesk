@@ -33,6 +33,14 @@ export function registerWorkspaceIpc(win: BrowserWindow): void {
     return openWorkspace(workspacePath, win)
   })
 
+  ipcMain.handle(IPC.WORKSPACE_PICK_FOLDER, async (_e, { title }: { title?: string } = {}) => {
+    const result = await dialog.showOpenDialog(win, {
+      properties: ['openDirectory'],
+      title: title ?? 'Select Folder',
+    })
+    return result.canceled ? null : result.filePaths[0]
+  })
+
   ipcMain.handle(IPC.WORKSPACE_CLOSE, () => {
     stopWatcher()
     return null

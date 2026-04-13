@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { RefreshCw, Download } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useDesignSystemsStore, type DesignSystemMeta } from '../../stores/designSystemsStore'
+import { bridge } from '../../bridge/electron'
 
 const CATEGORIES = [
   { id: 'all', label: 'All' },
@@ -87,7 +88,9 @@ export function DesignSystemsPanel() {
   }
 
   async function handleExtract() {
-    const result = await extract('/Users/premdangle/Desktop/awesome-design-md')
+    const folderPath = await bridge.workspace.pickFolder('Select awesome-design-md folder')
+    if (!folderPath) return
+    const result = await extract(folderPath)
     setExtractResult(`Extracted ${result.extracted} design systems${result.errors.length ? ` (${result.errors.length} errors)` : ''}`)
     setTimeout(() => setExtractResult(null), 4000)
   }

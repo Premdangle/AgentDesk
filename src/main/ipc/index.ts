@@ -22,8 +22,6 @@ import { registerTrainingIpc } from './training.ipc'
 import { registerSkillsIpc } from './skills.ipc'
 import { registerDesignSystemsIpc } from './designSystems.ipc'
 import { registerN8nIpc } from './n8n.ipc'
-import { registerSwarmIpc } from './swarm.ipc'
-import { registerCodeGraphIpc } from './codeGraph.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -49,6 +47,4 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerSkillsIpc()
   registerDesignSystemsIpc()
   registerN8nIpc()
-  registerSwarmIpc(win)
-  registerCodeGraphIpc(win)
 }
