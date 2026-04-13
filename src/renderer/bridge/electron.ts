@@ -313,6 +313,20 @@ export const bridge = {
       invoke<void>(IPC.MEMORY_CLEAR, { workspacePath, agentName }),
     exportMd: (workspacePath: string, agentName: string) =>
       invoke<string>(IPC.MEMORY_EXPORT_MD, { workspacePath, agentName }),
+
+    // claude-mem worker
+    workerStatus: () =>
+      invoke<{ running: boolean; port: number }>(IPC.MEMORY_WORKER_STATUS),
+    search: (query: string, project: string, limit?: number) =>
+      invoke<Array<{ id: string; title: string; type: string; narrative: string; facts: string[]; concepts: string[]; timestamp: string }>>(
+        IPC.MEMORY_SEARCH, { query, project, limit }
+      ),
+    saveObservation: (project: string, text: string, title?: string) =>
+      invoke<void>(IPC.MEMORY_SAVE_OBS, { project, text, title }),
+    fileContext: (filePath: string, project: string) =>
+      invoke<string>(IPC.MEMORY_FILE_CONTEXT, { filePath, project }),
+    sessionContext: (project: string) =>
+      invoke<string>(IPC.MEMORY_SESSION_CONTEXT, { project }),
   },
 
   tasks: {
@@ -369,6 +383,17 @@ export const bridge = {
       invoke<void>(IPC.SKILLS_SAVE_CUSTOM, { workspacePath, skill }),
     deleteCustom: (workspacePath: string, skillId: string) =>
       invoke<void>(IPC.SKILLS_DELETE_CUSTOM, { workspacePath, skillId }),
+    browseLibrary: (libraryPath: string) =>
+      invoke<Array<{ id: string; name: string; description: string; domain: string; folderPath: string }>>(IPC.SKILLS_BROWSE_LIBRARY, { libraryPath }),
+    installFromLibrary: (skillFolderPath: string, workspacePath: string) =>
+      invoke<void>(IPC.SKILLS_INSTALL_FROM_LIBRARY, { skillFolderPath, workspacePath }),
+  },
+
+  swarm: {
+    start: (cwd: string, objective: string, maxAgents: number, providerConfig: { provider: string; model: string; endpoint?: string; apiKey?: string }) =>
+      invoke<void>(IPC.SWARM_START, { cwd, objective, maxAgents, providerConfig }),
+    stop: () => invoke<void>(IPC.SWARM_STOP),
+    status: () => invoke<{ status: 'running' | 'idle'; rufloInstalled: boolean }>(IPC.SWARM_STATUS),
   },
 
   n8n: {
@@ -415,5 +440,9 @@ export const bridge = {
       window.electron.on(IPC.FILE_CHANGED, listener as (...args: unknown[]) => void),
     indexUpdated: (listener: (payload: { workspacePath: string }) => void) =>
       window.electron.on(IPC.INDEX_UPDATED, listener as (...args: unknown[]) => void),
+    swarmOutput: (listener: (line: string) => void) =>
+      window.electron.on(IPC.SWARM_OUTPUT, listener as (...args: unknown[]) => void),
+    swarmStopped: (listener: (exitCode: number) => void) =>
+      window.electron.on(IPC.SWARM_STOPPED, listener as (...args: unknown[]) => void),
   },
 }

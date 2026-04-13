@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from 'fs'
-import { join } from 'path'
+import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync, statSync } from 'fs'
+import { join, basename } from 'path'
 import { app } from 'electron'
 
 export interface SkillDef {
@@ -122,6 +122,140 @@ export function deleteCustomSkill(workspacePath: string, skillId: string): void 
     const { unlinkSync } = require('fs')
     unlinkSync(file)
   }
+}
+
+// ── claude-skills Library ──────────────────────────────────────────────────
+
+export interface LibrarySkill {
+  id: string
+  name: string
+  description: string
+  domain: string
+  folderPath: string
+}
+
+const DOMAIN_ICON: Record<string, string> = {
+  engineering: 'Code',
+  'engineering-team': 'Code',
+  marketing: 'Megaphone',
+  'marketing-skill': 'Megaphone',
+  product: 'Layers',
+  'product-team': 'Layers',
+  finance: 'DollarSign',
+  'c-level-advisor': 'Briefcase',
+  'project-management': 'ClipboardList',
+  'ra-qm-team': 'ShieldCheck',
+  'business-growth': 'TrendingUp',
+}
+
+const DOMAIN_COLOR: Record<string, string> = {
+  engineering: 'blue',
+  'engineering-team': 'blue',
+  marketing: 'pink',
+  'marketing-skill': 'pink',
+  product: 'purple',
+  'product-team': 'purple',
+  finance: 'green',
+  'c-level-advisor': 'orange',
+  'project-management': 'cyan',
+  'ra-qm-team': 'red',
+  'business-growth': 'yellow',
+}
+
+function slugify(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+}
+
+function walkForSkillMd(dir: string, domain: string, results: LibrarySkill[]): void {
+  if (!existsSync(dir)) return
+  let entries: string[]
+  try {
+    entries = readdirSync(dir)
+  } catch { return }
+
+  for (const entry of entries) {
+    const fullPath = join(dir, entry)
+    try {
+      const stat = statSync(fullPath)
+      if (stat.isDirectory()) {
+        // Check if this subfolder has a SKILL.md
+        const skillMd = join(fullPath, 'SKILL.md')
+        if (existsSync(skillMd)) {
+          const raw = readFileSync(skillMd, 'utf-8')
+          const meta: Record<string, string> = {}
+          const match = raw.match(/^---\n([\s\S]*?)\n---/)
+          if (match) {
+            for (const line of match[1].split('\n')) {
+              const [key, ...rest] = line.split(':')
+              if (key && rest.length) meta[key.trim()] = rest.join(':').trim()
+            }
+          }
+          const name = meta.name || entry
+          const id = slugify(entry)
+          results.push({
+            id,
+            name,
+            description: meta.description ?? '',
+            domain,
+            folderPath: fullPath,
+          })
+        } else {
+          // Recurse one more level (skills nested inside domain folders)
+          walkForSkillMd(fullPath, domain, results)
+        }
+      }
+    } catch { /* skip */ }
+  }
+}
+
+export function browseLibrary(libraryPath: string): LibrarySkill[] {
+  if (!existsSync(libraryPath)) return []
+  const results: LibrarySkill[] = []
+  let topEntries: string[]
+  try {
+    topEntries = readdirSync(libraryPath)
+  } catch { return [] }
+
+  for (const entry of topEntries) {
+    const fullPath = join(libraryPath, entry)
+    try {
+      const stat = statSync(fullPath)
+      if (stat.isDirectory() && !entry.startsWith('.') && entry !== 'node_modules' && entry !== 'scripts' && entry !== 'templates' && entry !== 'standards' && entry !== 'agents' && entry !== 'commands') {
+        walkForSkillMd(fullPath, entry, results)
+      }
+    } catch { /* skip */ }
+  }
+  return results.sort((a, b) => a.domain.localeCompare(b.domain) || a.name.localeCompare(b.name))
+}
+
+export function installFromLibrary(skillFolderPath: string, workspacePath: string): void {
+  const skillMd = join(skillFolderPath, 'SKILL.md')
+  if (!existsSync(skillMd)) throw new Error(`No SKILL.md found in ${skillFolderPath}`)
+  const raw = readFileSync(skillMd, 'utf-8')
+
+  // Parse existing frontmatter
+  const meta: Record<string, string> = {}
+  const fmMatch = raw.match(/^---\n([\s\S]*?)\n---/)
+  if (fmMatch) {
+    for (const line of fmMatch[1].split('\n')) {
+      const [key, ...rest] = line.split(':')
+      if (key && rest.length) meta[key.trim()] = rest.join(':').trim()
+    }
+  }
+  const folderName = basename(skillFolderPath)
+  const id = slugify(folderName)
+  const name = meta.name || folderName
+  const description = meta.description ?? ''
+  const domain = basename(join(skillFolderPath, '..'))
+  const icon = DOMAIN_ICON[domain] ?? 'Zap'
+  const color = DOMAIN_COLOR[domain] ?? 'gray'
+
+  const content = raw.replace(/^---\n[\s\S]*?\n---\n?/, '')
+  const newFrontmatter = `---\nid: ${id}\nname: ${name}\ndescription: ${description}\nicon: ${icon}\ncolor: ${color}\n---\n\n`
+
+  const dir = getCustomSkillsPath(workspacePath)
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, `${id}.md`), newFrontmatter + content.trim())
 }
 
 export function buildSkillsPrompt(workspacePath: string, agentName: string): string {

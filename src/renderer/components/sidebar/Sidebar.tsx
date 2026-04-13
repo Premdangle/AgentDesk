@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react'
-import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X, Palette, Workflow, DatabaseZap } from 'lucide-react'
+import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X, Palette, Workflow, DatabaseZap, Network } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '../ui/dialog'
 
 interface FeatureInfoData {
@@ -98,7 +98,7 @@ import { useN8nStore } from '../../stores/n8nStore'
 import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
 
-export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'admin' | 'data' | null
+export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'admin' | 'data' | 'swarm' | null
 
 interface Props {
   activePanel?: SidebarPanel
@@ -535,6 +535,9 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
         </Button>
         <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'data' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('data')}>
           <DatabaseZap className="w-3.5 h-3.5" /> Data Explorer
+        </Button>
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'swarm' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('swarm')}>
+          <Network className="w-3.5 h-3.5" /> Swarm
         </Button>
         <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-xs" onClick={() => setSettingsOpen(true)}>
           <Settings className="w-3.5 h-3.5" /> Settings

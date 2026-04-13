@@ -31,4 +31,14 @@ export function registerSkillsIpc(): void {
   ipcMain.handle(IPC.SKILLS_DELETE_CUSTOM, (_e, { workspacePath, skillId }: { workspacePath: string; skillId: string }) => {
     skillsService.deleteCustomSkill(workspacePath, skillId)
   })
+
+  ipcMain.handle(IPC.SKILLS_BROWSE_LIBRARY, (_e, { libraryPath }: { libraryPath: string }) => {
+    return skillsService.browseLibrary(libraryPath)
+  })
+
+  ipcMain.handle(IPC.SKILLS_INSTALL_FROM_LIBRARY, (_e, { skillFolderPath, workspacePath }: {
+    skillFolderPath: string; workspacePath: string
+  }) => {
+    skillsService.installFromLibrary(skillFolderPath, workspacePath)
+  })
 }

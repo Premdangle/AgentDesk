@@ -207,6 +207,18 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       },
     },
   },
+  {
+    name: 'search_memory',
+    description: 'Search all past sessions for relevant observations, decisions, and learnings. More powerful than recall — searches across everything the agent has ever learned across sessions.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'What to search for' },
+        limit: { type: 'number', description: 'Max results (default 5)' },
+      },
+      required: ['query'],
+    },
+  },
   // ── Workspace search (full-text, no external DB needed) ────────────────
   {
     name: 'search_workspace',
@@ -565,7 +577,27 @@ export async function executeTool(
         const memType = args['type'] as 'fact' | 'preference' | 'instruction'
         if (!content) return { id, content: 'Error: remember requires a "content" argument', isError: true }
         await bridge.memory.addEntry(workspacePath, agentName || '', content, memType || 'fact', 'explicit')
+        // Mirror to claude-mem worker (best-effort, non-blocking)
+        const project = workspacePath.split('/').filter(Boolean).pop() ?? 'workspace'
+        bridge.memory.saveObservation(project, content, 'Agent memory').catch(() => {})
         return { id, content: `Remembered: "${content}" (type: ${memType || 'fact'})`, isError: false }
+      }
+
+      case 'search_memory': {
+        const query = args['query'] as string
+        const limit = (args['limit'] as number) ?? 5
+        if (!query) return { id, content: 'Error: search_memory requires a "query" argument', isError: true }
+        const project = workspacePath.split('/').filter(Boolean).pop() ?? 'workspace'
+        const results = await bridge.memory.search(query, project, limit).catch(() => [])
+        if (!results.length) return { id, content: 'No relevant memories found.', isError: false }
+        const formatted = results.map((r) => {
+          const diff = Date.now() - new Date(r.timestamp).getTime()
+          const days = Math.floor(diff / 86400000)
+          const ago = days < 1 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`
+          const body = r.narrative || (r.facts?.join('; ') ?? '')
+          return `**${r.type}: ${r.title}** (${ago})\n${body}`
+        }).join('\n\n')
+        return { id, content: formatted, isError: false }
       }
 
       case 'recall': {

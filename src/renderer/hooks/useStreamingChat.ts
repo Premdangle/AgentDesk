@@ -217,6 +217,17 @@ async function resolveMemory(workspacePath: string, agentName: string): Promise<
   } catch { return '' }
 }
 
+async function resolveClaudeMemContext(workspacePath: string): Promise<string> {
+  try {
+    const project = workspacePath.split('/').filter(Boolean).pop() ?? 'workspace'
+    const { running } = await bridge.memory.workerStatus()
+    if (!running) return ''
+    const ctx = await bridge.memory.sessionContext(project)
+    if (!ctx) return ''
+    return `\n\n<past_sessions>\n${ctx}\n</past_sessions>`
+  } catch { return '' }
+}
+
 async function resolveInstructions(workspacePath: string): Promise<string> {
   try {
     const content = await bridge.instructions.read(workspacePath)
@@ -658,7 +669,7 @@ export function useStreamingChat() {
     const { activeSystemId: designSystemId, getContent: getDesignContent } = useDesignSystemsStore.getState()
 
     // Build full context in parallel — each resolver catches its own errors
-    const [contextText, pinned, rag, memoryContext, instructionsText, skillsPrompt, designSystemContent] = await Promise.all([
+    const [contextText, pinned, rag, memoryContext, instructionsText, skillsPrompt, designSystemContent, claudeMemContext] = await Promise.all([
       resolveContext(workspacePath, agentName, content).catch(() => ''),
       resolvePinnedFiles(workspacePath, pinnedFiles).catch(() => ({ attachments: [] as AgentMessage['attachments'], text: '' })),
       useRag ? resolveRag(workspacePath, content, vectordb).catch(() => ({ text: '', results: [] as SearchResult[] })) : { text: '', results: [] as SearchResult[] },
@@ -666,6 +677,7 @@ export function useStreamingChat() {
       resolveInstructions(workspacePath).catch(() => ''),
       bridge.skills.buildPrompt(workspacePath, agentName).catch(() => ''),
       designSystemId ? getDesignContent(designSystemId).catch(() => null) : Promise.resolve(null),
+      resolveClaudeMemContext(workspacePath).catch(() => ''),
     ])
 
     const designBlock = designSystemContent
@@ -725,9 +737,9 @@ export function useStreamingChat() {
       if (useTools || isPlanExecution || localAgentMode) {
         // Agent mode OR plan execution: use tool calling
         const isProjectMode = localAgentMode && !!useLocalAgentStore.getState().projectName
-        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext, contextText, pinned.text, rag.text, isProjectMode, abortController)
+        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext + claudeMemContext, contextText, pinned.text, rag.text, isProjectMode, abortController)
       } else {
-        await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext, contextText, pinned.text, rag.text, reasonMode, images)
+        await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext + claudeMemContext, contextText, pinned.text, rag.text, reasonMode, images)
       }
       await persistAssistantMessage(workspacePath, agentName, assistantId)
 

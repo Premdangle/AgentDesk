@@ -163,6 +163,13 @@ export const IPC = {
   MEMORY_CLEAR: 'memory:clear',
   MEMORY_EXPORT_MD: 'memory:exportMd',
 
+  // claude-mem worker integration
+  MEMORY_WORKER_STATUS: 'memory:workerStatus',
+  MEMORY_SEARCH: 'memory:search',
+  MEMORY_SAVE_OBS: 'memory:saveObservation',
+  MEMORY_FILE_CONTEXT: 'memory:fileContext',
+  MEMORY_SESSION_CONTEXT: 'memory:sessionContext',
+
   // Tasks
   TASK_CREATE: 'task:create',
   TASK_START: 'task:start',
@@ -209,6 +216,18 @@ export const IPC = {
   SKILLS_BUILD_PROMPT: 'skills:buildPrompt',
   SKILLS_SAVE_CUSTOM: 'skills:saveCustom',
   SKILLS_DELETE_CUSTOM: 'skills:deleteCustom',
+
+  // Skills library (claude-skills)
+  SKILLS_BROWSE_LIBRARY: 'skills:browseLibrary',
+  SKILLS_INSTALL_FROM_LIBRARY: 'skills:installFromLibrary',
+
+  // Swarm (ruflo / claude-flow)
+  SWARM_START: 'swarm:start',
+  SWARM_STOP: 'swarm:stop',
+  SWARM_STATUS: 'swarm:status',
+  // Push events
+  SWARM_OUTPUT: 'swarm:output',
+  SWARM_STOPPED: 'swarm:stopped',
 
   // n8n local server
   N8N_CHECK_NODE: 'n8n:checkNode',

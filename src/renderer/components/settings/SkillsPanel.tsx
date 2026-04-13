@@ -1,9 +1,12 @@
-import { useState, useEffect } from 'react'
-import { FlaskConical, Bug, GitPullRequest, GitBranch, CheckCircle, GitCommit, Zap, Plus, Trash2, ChevronDown, ChevronRight } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react'
+import { FlaskConical, Bug, GitPullRequest, GitBranch, CheckCircle, GitCommit, Zap, Plus, Trash2, ChevronDown, ChevronRight, BookOpen, Search, CheckCircle2, Loader2 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useSkillsStore, type SkillDef } from '../../stores/skillsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useAgentStore } from '../../stores/agentStore'
+import { bridge } from '../../bridge/electron'
+
+const CLAUDE_SKILLS_PATH = '/Users/premdangle/Desktop/claude-skills'
 
 const SKILL_ICONS: Record<string, typeof Zap> = {
   FlaskConical,
@@ -22,7 +25,31 @@ const SKILL_COLORS: Record<string, string> = {
   purple: 'text-purple-500 bg-purple-500/10',
   green: 'text-green-500 bg-green-500/10',
   teal: 'text-teal-500 bg-teal-500/10',
+  pink: 'text-pink-500 bg-pink-500/10',
+  orange: 'text-orange-500 bg-orange-500/10',
+  cyan: 'text-cyan-500 bg-cyan-500/10',
+  yellow: 'text-yellow-500 bg-yellow-500/10',
   gray: 'text-muted-foreground bg-(--color-muted)',
+}
+
+const DOMAIN_LABEL: Record<string, string> = {
+  'engineering-team': 'Engineering',
+  'engineering': 'Engineering (Advanced)',
+  'marketing-skill': 'Marketing',
+  'product-team': 'Product',
+  'c-level-advisor': 'C-Level Advisory',
+  'project-management': 'Project Management',
+  'ra-qm-team': 'Regulatory & Quality',
+  'business-growth': 'Business Growth',
+  'finance': 'Finance',
+}
+
+interface LibrarySkill {
+  id: string
+  name: string
+  description: string
+  domain: string
+  folderPath: string
 }
 
 function SkillCard({ skill, enabled, workspacePath, agentName }: {
@@ -96,11 +123,69 @@ function SkillCard({ skill, enabled, workspacePath, agentName }: {
   )
 }
 
+function LibrarySkillCard({ skill, workspacePath, onInstalled }: {
+  skill: LibrarySkill
+  workspacePath: string
+  onInstalled: () => void
+}) {
+  const [installing, setInstalling] = useState(false)
+  const [installed, setInstalled] = useState(false)
+  const colorClass = SKILL_COLORS.blue
+
+  async function handleInstall() {
+    setInstalling(true)
+    try {
+      await bridge.skills.installFromLibrary(skill.folderPath, workspacePath)
+      setInstalled(true)
+      onInstalled()
+    } catch (e) {
+      console.error('Failed to install skill:', e)
+    } finally {
+      setInstalling(false)
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-(--color-border) p-3 flex items-start gap-3 hover:border-(--color-primary)/30 transition-colors">
+      <div className={cn('w-7 h-7 rounded-md flex items-center justify-center shrink-0 mt-0.5', colorClass)}>
+        <BookOpen className="w-3.5 h-3.5" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <span className="text-sm font-medium">{skill.name}</span>
+        {skill.description && (
+          <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed line-clamp-2">{skill.description}</p>
+        )}
+      </div>
+      <button
+        onClick={handleInstall}
+        disabled={installing || installed}
+        className={cn(
+          'shrink-0 text-[10px] px-2.5 py-1 rounded border transition-colors flex items-center gap-1',
+          installed
+            ? 'border-green-500/30 text-green-600 bg-green-500/10'
+            : 'border-(--color-border) text-muted-foreground hover:border-(--color-primary)/50 hover:text-(--color-foreground)'
+        )}
+      >
+        {installing ? (
+          <Loader2 className="w-3 h-3 animate-spin" />
+        ) : installed ? (
+          <><CheckCircle2 className="w-3 h-3" /> Installed</>
+        ) : (
+          'Install'
+        )}
+      </button>
+    </div>
+  )
+}
+
 export function SkillsPanel() {
   const workspace = useWorkspaceStore((s) => s.workspace)
   const activeAgent = useAgentStore((s) => s.activeAgent)
   const { skills, enabledIds, loading, load, saveCustom } = useSkillsStore()
 
+  const [activeTab, setActiveTab] = useState<'skills' | 'library'>('skills')
+
+  // Skills tab state
   const [showAddForm, setShowAddForm] = useState(false)
   const [newId, setNewId] = useState('')
   const [newName, setNewName] = useState('')
@@ -108,11 +193,34 @@ export function SkillsPanel() {
   const [newContent, setNewContent] = useState('')
   const [saving, setSaving] = useState(false)
 
+  // Library tab state
+  const [librarySkills, setLibrarySkills] = useState<LibrarySkill[]>([])
+  const [libraryLoading, setLibraryLoading] = useState(false)
+  const [libraryQuery, setLibraryQuery] = useState('')
+
   useEffect(() => {
     if (workspace) {
       load(workspace.path, activeAgent?.name ?? '')
     }
   }, [workspace, activeAgent, load])
+
+  const loadLibrary = useCallback(async () => {
+    setLibraryLoading(true)
+    try {
+      const results = await bridge.skills.browseLibrary(CLAUDE_SKILLS_PATH)
+      setLibrarySkills(results)
+    } catch {
+      setLibrarySkills([])
+    } finally {
+      setLibraryLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (activeTab === 'library' && librarySkills.length === 0) {
+      loadLibrary()
+    }
+  }, [activeTab, librarySkills.length, loadLibrary])
 
   if (!workspace) {
     return <p className="text-sm text-muted-foreground">Open a workspace to manage skills.</p>
@@ -133,114 +241,161 @@ export function SkillsPanel() {
     setNewContent('')
   }
 
+  // Filter library skills by search query
+  const filteredLibrary = libraryQuery.trim()
+    ? librarySkills.filter((s) =>
+        s.name.toLowerCase().includes(libraryQuery.toLowerCase()) ||
+        s.description.toLowerCase().includes(libraryQuery.toLowerCase()) ||
+        s.domain.toLowerCase().includes(libraryQuery.toLowerCase())
+      )
+    : librarySkills
+
+  // Group library skills by domain
+  const libraryByDomain = filteredLibrary.reduce<Record<string, LibrarySkill[]>>((acc, skill) => {
+    const key = skill.domain
+    if (!acc[key]) acc[key] = []
+    acc[key].push(skill)
+    return acc
+  }, {})
+
   return (
-    <div className="space-y-5">
-      <div>
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          Skills inject specialized behavior instructions into the agent's system prompt. Enable skills per-agent to enforce TDD, systematic debugging, code review standards, and more.
-          Active skills are indicated by a colored ring on the agent card.
-        </p>
+    <div className="space-y-4">
+      {/* Tab switcher */}
+      <div className="flex items-center gap-1 bg-(--color-muted)/40 rounded p-0.5 w-fit">
+        <button
+          onClick={() => setActiveTab('skills')}
+          className={cn('px-3 py-1 rounded text-xs font-medium transition-colors',
+            activeTab === 'skills' ? 'bg-(--color-card) text-(--color-foreground) shadow-sm' : 'text-muted-foreground hover:text-(--color-foreground)'
+          )}
+        >
+          Skills
+        </button>
+        <button
+          onClick={() => setActiveTab('library')}
+          className={cn('px-3 py-1 rounded text-xs font-medium transition-colors flex items-center gap-1.5',
+            activeTab === 'library' ? 'bg-(--color-card) text-(--color-foreground) shadow-sm' : 'text-muted-foreground hover:text-(--color-foreground)'
+          )}
+        >
+          <BookOpen className="w-3 h-3" />
+          Library
+        </button>
       </div>
 
-      {!activeAgent && (
-        <p className="text-[11px] text-muted-foreground bg-(--color-muted)/40 rounded-lg px-3 py-2">
-          Select an agent in the sidebar to enable or disable skills for it.
-        </p>
-      )}
-
-      {loading ? (
-        <p className="text-sm text-muted-foreground">Loading skills…</p>
-      ) : (
+      {/* ── Skills Tab ── */}
+      {activeTab === 'skills' && (
         <>
-          {/* Built-in skills */}
-          <div>
-            <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">Built-in Skills</p>
-            <div className="space-y-2">
-              {builtinSkills.map((skill) => (
-                <SkillCard
-                  key={skill.id}
-                  skill={skill}
-                  enabled={enabledIds.includes(skill.id)}
-                  workspacePath={workspace.path}
-                  agentName={activeAgent?.name ?? ''}
-                />
-              ))}
-              {builtinSkills.length === 0 && (
-                <p className="text-sm text-muted-foreground">No built-in skills found.</p>
-              )}
-            </div>
-          </div>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Skills inject specialized behavior instructions into the agent's system prompt. Enable skills per-agent to enforce TDD, systematic debugging, code review standards, and more.
+          </p>
 
-          {/* Custom skills */}
-          {customSkills.length > 0 && (
-            <div>
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">Custom Skills</p>
-              <div className="space-y-2">
-                {customSkills.map((skill) => (
-                  <SkillCard
-                    key={skill.id}
-                    skill={skill}
-                    enabled={enabledIds.includes(skill.id)}
-                    workspacePath={workspace.path}
-                    agentName={activeAgent?.name ?? ''}
-                  />
-                ))}
-              </div>
-            </div>
+          {!activeAgent && (
+            <p className="text-[11px] text-muted-foreground bg-(--color-muted)/40 rounded-lg px-3 py-2">
+              Select an agent in the sidebar to enable or disable skills for it.
+            </p>
           )}
 
-          {/* Add custom skill */}
-          {showAddForm ? (
-            <div className="rounded-lg border border-(--color-border) p-3 space-y-2">
-              <p className="text-xs font-medium">New Custom Skill</p>
-              <input
-                className="w-full text-xs rounded border border-(--color-border) bg-(--color-background) px-2 py-1.5 placeholder:text-muted-foreground"
-                placeholder="Skill ID (e.g. my-skill)"
-                value={newId}
-                onChange={(e) => setNewId(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
-              />
-              <input
-                className="w-full text-xs rounded border border-(--color-border) bg-(--color-background) px-2 py-1.5 placeholder:text-muted-foreground"
-                placeholder="Display name"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-              />
-              <input
-                className="w-full text-xs rounded border border-(--color-border) bg-(--color-background) px-2 py-1.5 placeholder:text-muted-foreground"
-                placeholder="Short description (optional)"
-                value={newDesc}
-                onChange={(e) => setNewDesc(e.target.value)}
-              />
-              <textarea
-                className="w-full text-xs rounded border border-(--color-border) bg-(--color-background) px-2 py-1.5 placeholder:text-muted-foreground font-mono resize-none h-32"
-                placeholder="Paste skill markdown content here…"
-                value={newContent}
-                onChange={(e) => setNewContent(e.target.value)}
-              />
-              <div className="flex gap-2">
-                <button
-                  onClick={handleSaveCustom}
-                  disabled={saving || !newId.trim() || !newName.trim() || !newContent.trim()}
-                  className="text-xs px-3 py-1.5 rounded bg-(--color-primary) text-(--color-primary-foreground) disabled:opacity-50"
-                >
-                  {saving ? 'Saving…' : 'Save Skill'}
-                </button>
-                <button
-                  onClick={() => setShowAddForm(false)}
-                  className="text-xs px-3 py-1.5 rounded border border-(--color-border) text-muted-foreground hover:text-(--color-foreground)"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
+          {loading ? (
+            <p className="text-sm text-muted-foreground">Loading skills…</p>
           ) : (
-            <button
-              onClick={() => setShowAddForm(true)}
-              className="flex items-center gap-2 text-xs text-muted-foreground hover:text-(--color-foreground) transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add custom skill
-            </button>
+            <>
+              <div>
+                <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">Built-in Skills</p>
+                <div className="space-y-2">
+                  {builtinSkills.map((skill) => (
+                    <SkillCard key={skill.id} skill={skill} enabled={enabledIds.includes(skill.id)} workspacePath={workspace.path} agentName={activeAgent?.name ?? ''} />
+                  ))}
+                  {builtinSkills.length === 0 && (
+                    <p className="text-sm text-muted-foreground">No built-in skills found.</p>
+                  )}
+                </div>
+              </div>
+
+              {customSkills.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">Custom Skills</p>
+                  <div className="space-y-2">
+                    {customSkills.map((skill) => (
+                      <SkillCard key={skill.id} skill={skill} enabled={enabledIds.includes(skill.id)} workspacePath={workspace.path} agentName={activeAgent?.name ?? ''} />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {showAddForm ? (
+                <div className="rounded-lg border border-(--color-border) p-3 space-y-2">
+                  <p className="text-xs font-medium">New Custom Skill</p>
+                  <input className="w-full text-xs rounded border border-(--color-border) bg-(--color-background) px-2 py-1.5 placeholder:text-muted-foreground" placeholder="Skill ID (e.g. my-skill)" value={newId} onChange={(e) => setNewId(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
+                  <input className="w-full text-xs rounded border border-(--color-border) bg-(--color-background) px-2 py-1.5 placeholder:text-muted-foreground" placeholder="Display name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+                  <input className="w-full text-xs rounded border border-(--color-border) bg-(--color-background) px-2 py-1.5 placeholder:text-muted-foreground" placeholder="Short description (optional)" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} />
+                  <textarea className="w-full text-xs rounded border border-(--color-border) bg-(--color-background) px-2 py-1.5 placeholder:text-muted-foreground font-mono resize-none h-32" placeholder="Paste skill markdown content here…" value={newContent} onChange={(e) => setNewContent(e.target.value)} />
+                  <div className="flex gap-2">
+                    <button onClick={handleSaveCustom} disabled={saving || !newId.trim() || !newName.trim() || !newContent.trim()} className="text-xs px-3 py-1.5 rounded bg-(--color-primary) text-(--color-primary-foreground) disabled:opacity-50">
+                      {saving ? 'Saving…' : 'Save Skill'}
+                    </button>
+                    <button onClick={() => setShowAddForm(false)} className="text-xs px-3 py-1.5 rounded border border-(--color-border) text-muted-foreground hover:text-(--color-foreground)">Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <button onClick={() => setShowAddForm(true)} className="flex items-center gap-2 text-xs text-muted-foreground hover:text-(--color-foreground) transition-colors">
+                  <Plus className="w-3.5 h-3.5" />
+                  Add custom skill
+                </button>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {/* ── Library Tab ── */}
+      {activeTab === 'library' && (
+        <>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Browse 235 production-ready skills from the claude-skills library. Click "Install" to add any skill to your workspace.
+          </p>
+
+          {/* Search */}
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+            <input
+              className="w-full text-xs rounded-lg border border-(--color-border) bg-(--color-background) pl-8 pr-3 py-1.5 placeholder:text-muted-foreground"
+              placeholder="Search skills..."
+              value={libraryQuery}
+              onChange={(e) => setLibraryQuery(e.target.value)}
+            />
+          </div>
+
+          {libraryLoading ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Loading library...
+            </div>
+          ) : librarySkills.length === 0 ? (
+            <div className="text-sm text-muted-foreground text-center py-6">
+              <p>claude-skills library not found at</p>
+              <p className="font-mono text-xs mt-1">{CLAUDE_SKILLS_PATH}</p>
+            </div>
+          ) : filteredLibrary.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-4">No skills match "{libraryQuery}"</p>
+          ) : (
+            <div className="space-y-5">
+              {Object.entries(libraryByDomain).map(([domain, domainSkills]) => (
+                <div key={domain}>
+                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+                    {DOMAIN_LABEL[domain] ?? domain} ({domainSkills.length})
+                  </p>
+                  <div className="space-y-1.5">
+                    {domainSkills.map((skill) => (
+                      <LibrarySkillCard
+                        key={skill.folderPath}
+                        skill={skill}
+                        workspacePath={workspace.path}
+                        onInstalled={() => load(workspace.path, activeAgent?.name ?? '')}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </>
       )}
