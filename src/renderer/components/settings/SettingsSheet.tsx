@@ -52,10 +52,10 @@ interface FeatureInfoData {
 function FeatureInfo({ data }: { data: FeatureInfoData }) {
   const [open, setOpen] = useState(false)
   return (
-    <span className="inline-flex flex-col">
+    <span className="relative inline-flex">
       <button
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md border transition-colors ${
+        className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md border transition-colors shrink-0 ${
           open
             ? 'border-[var(--color-primary)] text-[var(--color-primary)] bg-[var(--color-primary)]/10'
             : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:border-[var(--color-foreground)]/30'
@@ -66,41 +66,44 @@ function FeatureInfo({ data }: { data: FeatureInfoData }) {
         <span>{open ? 'Less' : 'Info'}</span>
       </button>
       {open && (
-        <span className="block mt-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-muted)]/30 p-3 text-xs space-y-2.5 not-italic">
-          <span className="block font-medium text-[var(--color-foreground)]">{data.title}</span>
-          <span className="block text-[var(--color-muted-foreground)] leading-relaxed">{data.summary}</span>
+        <>
+          <span className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <span className="absolute right-0 top-7 z-50 w-72 rounded-xl border border-[var(--color-border)] bg-[var(--color-popover)] shadow-xl p-3 text-xs space-y-2.5 not-italic">
+            <span className="block font-semibold text-[var(--color-foreground)]">{data.title}</span>
+            <span className="block text-[var(--color-muted-foreground)] leading-relaxed">{data.summary}</span>
 
-          <span className="block">
-            <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] mb-1">Use Cases</span>
-            <span className="block space-y-0.5">
-              {data.useCases.map((uc, i) => (
-                <span key={i} className="flex items-start gap-1.5 text-[var(--color-foreground)]">
-                  <span className="mt-1 w-1 h-1 rounded-full bg-[var(--color-primary)] shrink-0" />
-                  <span>{uc}</span>
-                </span>
-              ))}
-            </span>
-          </span>
-
-          <span className="block border-t border-[var(--color-border)] pt-2">
-            <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] mb-1">How It Works</span>
-            <span className="block text-[var(--color-muted-foreground)] leading-relaxed">{data.howItWorks}</span>
-          </span>
-
-          {data.tips && data.tips.length > 0 && (
-            <span className="block border-t border-[var(--color-border)] pt-2">
-              <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] mb-1">Tips</span>
+            <span className="block">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] mb-1">Use Cases</span>
               <span className="block space-y-0.5">
-                {data.tips.map((tip, i) => (
-                  <span key={i} className="flex items-start gap-1.5 text-[var(--color-muted-foreground)]">
-                    <span className="shrink-0">→</span>
-                    <span>{tip}</span>
+                {data.useCases.map((uc, i) => (
+                  <span key={i} className="flex items-start gap-1.5 text-[var(--color-foreground)]">
+                    <span className="mt-1 w-1 h-1 rounded-full bg-[var(--color-primary)] shrink-0" />
+                    <span>{uc}</span>
                   </span>
                 ))}
               </span>
             </span>
-          )}
-        </span>
+
+            <span className="block border-t border-[var(--color-border)] pt-2">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] mb-1">How It Works</span>
+              <span className="block text-[var(--color-muted-foreground)] leading-relaxed">{data.howItWorks}</span>
+            </span>
+
+            {data.tips && data.tips.length > 0 && (
+              <span className="block border-t border-[var(--color-border)] pt-2">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] mb-1">Tips</span>
+                <span className="block space-y-0.5">
+                  {data.tips.map((tip, i) => (
+                    <span key={i} className="flex items-start gap-1.5 text-[var(--color-muted-foreground)]">
+                      <span className="shrink-0">→</span>
+                      <span>{tip}</span>
+                    </span>
+                  ))}
+                </span>
+              </span>
+            )}
+          </span>
+        </>
       )}
     </span>
   )
@@ -726,12 +729,12 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                 }} />
               </div>
 
-              {/* Steps */}
-              <div className="grid grid-cols-3 gap-2">
+              {/* Steps — vertical stepper */}
+              <div className="space-y-2">
                 {([
                   {
                     step: '1', label: 'Save Chats', done: trainingEnabled,
-                    desc: 'Turn on Save Chats in the sidebar',
+                    desc: 'Turn on Save Chats in the sidebar to start recording conversations.',
                     info: {
                       title: 'Step 1 — Save Chats',
                       summary: 'Every conversation you have gets saved as a training example in OpenAI fine-tune JSONL format. The more you use the agent, the richer your dataset becomes.',
@@ -742,7 +745,7 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                   },
                   {
                     step: '2', label: 'Collect Examples', done: (trainingStats?.totalExamples ?? 0) >= 10,
-                    desc: `${trainingStats?.totalExamples ?? 0} / 10 examples collected`,
+                    desc: `${trainingStats?.totalExamples ?? 0} of 10 examples collected — OpenAI requires a minimum of 10.`,
                     info: {
                       title: 'Step 2 — Collect Examples',
                       summary: 'OpenAI requires a minimum of 10 training examples. Quality matters more than quantity — aim for examples that demonstrate the exact behavior you want the fine-tuned model to replicate.',
@@ -752,8 +755,8 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                     } as FeatureInfoData,
                   },
                   {
-                    step: '3', label: 'Fine-Tune', done: false,
-                    desc: 'Upload & train your custom model',
+                    step: '3', label: 'Fine-Tune on OpenAI', done: false,
+                    desc: 'Upload your examples and train a custom model (10–30 min). Requires an OpenAI API key.',
                     info: {
                       title: 'Step 3 — Fine-Tune on OpenAI',
                       summary: 'AgentDesk merges all your JSONL files, uploads them to the OpenAI Files API, and creates a fine-tuning job. After 10–30 minutes, you get a custom model ID you can use anywhere.',
@@ -762,16 +765,25 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                       tips: ['Requires an OpenAI API key even if you use Anthropic for chat.', 'The resulting model ID can be used as a custom model in the model selector.', 'GPT-4o mini fine-tuned ≈ GPT-4o base, at ~10× lower cost per token.'],
                     } as FeatureInfoData,
                   },
-                ] as Array<{ step: string; label: string; desc: string; done: boolean; info: FeatureInfoData }>).map((s) => (
-                  <div key={s.step} className={`rounded-xl border px-3 py-3 space-y-1.5 ${s.done ? 'border-green-500/40 bg-green-500/5' : 'border-(--color-border) bg-[var(--color-muted)]/20'}`}>
-                    <div className="flex items-center gap-2">
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${s.done ? 'bg-green-500 text-white' : 'bg-[var(--color-muted)] text-muted-foreground'}`}>
+                ] as Array<{ step: string; label: string; desc: string; done: boolean; info: FeatureInfoData }>).map((s, idx, arr) => (
+                  <div key={s.step} className="flex gap-3">
+                    {/* Step indicator + connector */}
+                    <div className="flex flex-col items-center">
+                      <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${s.done ? 'bg-green-500 text-white' : 'bg-[var(--color-muted)] text-muted-foreground'}`}>
                         {s.done ? '✓' : s.step}
                       </div>
-                      <span className="text-xs font-semibold flex-1">{s.label}</span>
-                      <FeatureInfo data={s.info} />
+                      {idx < arr.length - 1 && (
+                        <div className={`w-px flex-1 mt-1 min-h-[16px] ${s.done ? 'bg-green-500/40' : 'bg-[var(--color-border)]'}`} />
+                      )}
                     </div>
-                    <p className="text-[10px] text-muted-foreground pl-8">{s.desc}</p>
+                    {/* Content */}
+                    <div className={`flex-1 pb-4 rounded-xl border px-3 py-2.5 mb-0.5 ${s.done ? 'border-green-500/30 bg-green-500/5' : 'border-[var(--color-border)] bg-[var(--color-muted)]/10'}`}>
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-xs font-semibold flex-1">{s.label}</span>
+                        <FeatureInfo data={s.info} />
+                      </div>
+                      <p className="text-[11px] text-muted-foreground leading-snug">{s.desc}</p>
+                    </div>
                   </div>
                 ))}
               </div>

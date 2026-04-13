@@ -109,13 +109,13 @@ export function SkillsPanel() {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (workspace && activeAgent) {
-      load(workspace.path, activeAgent.name)
+    if (workspace) {
+      load(workspace.path, activeAgent?.name ?? '')
     }
   }, [workspace, activeAgent, load])
 
-  if (!workspace || !activeAgent) {
-    return <p className="text-sm text-muted-foreground">Open a workspace and select an agent to manage skills.</p>
+  if (!workspace) {
+    return <p className="text-sm text-muted-foreground">Open a workspace to manage skills.</p>
   }
 
   const builtinSkills = skills.filter((s) => s.builtin)
@@ -142,6 +142,12 @@ export function SkillsPanel() {
         </p>
       </div>
 
+      {!activeAgent && (
+        <p className="text-[11px] text-muted-foreground bg-(--color-muted)/40 rounded-lg px-3 py-2">
+          Select an agent in the sidebar to enable or disable skills for it.
+        </p>
+      )}
+
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading skills…</p>
       ) : (
@@ -156,7 +162,7 @@ export function SkillsPanel() {
                   skill={skill}
                   enabled={enabledIds.includes(skill.id)}
                   workspacePath={workspace.path}
-                  agentName={activeAgent.name}
+                  agentName={activeAgent?.name ?? ''}
                 />
               ))}
               {builtinSkills.length === 0 && (
@@ -176,7 +182,7 @@ export function SkillsPanel() {
                     skill={skill}
                     enabled={enabledIds.includes(skill.id)}
                     workspacePath={workspace.path}
-                    agentName={activeAgent.name}
+                    agentName={activeAgent?.name ?? ''}
                   />
                 ))}
               </div>
