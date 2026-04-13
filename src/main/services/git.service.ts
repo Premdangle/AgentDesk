@@ -86,3 +86,50 @@ export async function gitGrep(workspacePath: string, pattern: string, fileGlob?:
     return '(no matches)'
   }
 }
+
+/**
+ * Create a git worktree at the specified path on a new branch.
+ */
+export async function createWorktree(workspacePath: string, branch: string, worktreePath: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const absPath = path.isAbsolute(worktreePath) ? worktreePath : path.join(workspacePath, worktreePath)
+    await gitExec(workspacePath, `worktree add ${JSON.stringify(absPath)} -b ${JSON.stringify(branch)}`)
+    return { success: true }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/**
+ * Remove a git worktree at the specified path.
+ */
+export async function removeWorktree(workspacePath: string, worktreePath: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const absPath = path.isAbsolute(worktreePath) ? worktreePath : path.join(workspacePath, worktreePath)
+    await gitExec(workspacePath, `worktree remove ${JSON.stringify(absPath)} --force`)
+    return { success: true }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/**
+ * List all active git worktrees.
+ */
+export async function listWorktrees(workspacePath: string): Promise<{ success: boolean; worktrees?: Array<{ path: string; branch: string; status: string }>; error?: string }> {
+  try {
+    const { stdout } = await gitExec(workspacePath, 'worktree list --porcelain')
+    const worktrees: Array<{ path: string; branch: string; status: string }> = []
+    const entries = stdout.trim().split('\n\n')
+    for (const entry of entries) {
+      const lines = entry.trim().split('\n')
+      const wtPath = lines.find((l) => l.startsWith('worktree '))?.replace('worktree ', '') ?? ''
+      const branch = lines.find((l) => l.startsWith('branch '))?.replace('branch refs/heads/', '') ?? '(detached)'
+      const locked = lines.some((l) => l.startsWith('locked'))
+      if (wtPath) worktrees.push({ path: wtPath, branch, status: locked ? 'locked' : 'clean' })
+    }
+    return { success: true, worktrees }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}

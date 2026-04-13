@@ -274,6 +274,12 @@ export const bridge = {
       invoke<string>(IPC.GIT_BLAME, { workspacePath, filePath }),
     grep: (workspacePath: string, pattern: string, fileGlob?: string) =>
       invoke<string>(IPC.GIT_GREP, { workspacePath, pattern, fileGlob }),
+    createWorktree: (workspacePath: string, branch: string, path: string) =>
+      invoke<{ success: boolean; error?: string }>(IPC.GIT_WORKTREE_CREATE, { workspacePath, branch, path }),
+    removeWorktree: (workspacePath: string, path: string) =>
+      invoke<{ success: boolean; error?: string }>(IPC.GIT_WORKTREE_REMOVE, { workspacePath, path }),
+    listWorktrees: (workspacePath: string) =>
+      invoke<{ success: boolean; worktrees?: Array<{ path: string; branch: string; status: string }>; error?: string }>(IPC.GIT_WORKTREE_LIST, { workspacePath }),
   },
 
   versioning: {
@@ -336,6 +342,32 @@ export const bridge = {
       invoke<unknown>(IPC.TRIGGER_CREATE, trigger),
     list: () => invoke<Array<{ id: string; name: string; filePattern: string; events: string[]; agentName: string; enabled: boolean }>>(IPC.TRIGGER_LIST),
     delete: (triggerId: string) => invoke<void>(IPC.TRIGGER_DELETE, { triggerId }),
+  },
+
+  designSystems: {
+    list: () =>
+      invoke<Array<{ id: string; name: string; category: string; cachedAt: number }>>(IPC.DESIGN_SYSTEMS_LIST),
+    get: (id: string) =>
+      invoke<string | null>(IPC.DESIGN_SYSTEMS_GET, { id }),
+    refresh: (localRepoPath?: string) =>
+      invoke<{ fetched: number; skipped: number }>(IPC.DESIGN_SYSTEMS_REFRESH, { localRepoPath }),
+    extract: (localRepoPath: string) =>
+      invoke<{ extracted: number; errors: string[] }>(IPC.DESIGN_SYSTEMS_EXTRACT, { localRepoPath }),
+  },
+
+  skills: {
+    list: (workspacePath: string) =>
+      invoke<Array<{ id: string; name: string; description: string; icon: string; color: string; content: string; builtin: boolean }>>(IPC.SKILLS_LIST, { workspacePath }),
+    getEnabled: (workspacePath: string, agentName: string) =>
+      invoke<string[]>(IPC.SKILLS_GET_ENABLED, { workspacePath, agentName }),
+    toggle: (workspacePath: string, agentName: string, skillId: string, enabled: boolean) =>
+      invoke<string[]>(IPC.SKILLS_TOGGLE, { workspacePath, agentName, skillId, enabled }),
+    buildPrompt: (workspacePath: string, agentName: string) =>
+      invoke<string>(IPC.SKILLS_BUILD_PROMPT, { workspacePath, agentName }),
+    saveCustom: (workspacePath: string, skill: { id: string; name: string; description: string; content: string }) =>
+      invoke<void>(IPC.SKILLS_SAVE_CUSTOM, { workspacePath, skill }),
+    deleteCustom: (workspacePath: string, skillId: string) =>
+      invoke<void>(IPC.SKILLS_DELETE_CUSTOM, { workspacePath, skillId }),
   },
 
   on: {

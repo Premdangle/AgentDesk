@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react'
-import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X } from 'lucide-react'
+import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X, Palette } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '../ui/dialog'
 
 interface FeatureInfoData {
@@ -93,6 +93,7 @@ import { useFileStore } from '../../stores/fileStore'
 import { useRagStore } from '../../stores/ragStore'
 import { useWorkspace } from '../../hooks/useWorkspace'
 import { useModeStore } from '../../stores/modeStore'
+import { useDesignSystemsStore } from '../../stores/designSystemsStore'
 import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
 
@@ -117,6 +118,12 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   const [newFileName, setNewFileName] = useState('')
   const [trainingEnabled, setTrainingEnabled] = useState(false)
   const { tokenSaverEnabled, tokenSaverLevel, setTokenSaver } = useModeStore()
+  const { systems: designSystems, activeSystemId, setActive: setActiveDesign, load: loadDesignSystems } = useDesignSystemsStore()
+  const [showDesignSelector, setShowDesignSelector] = useState(false)
+  const activeDesignName = designSystems.find((s) => s.id === activeSystemId)?.name
+
+  // Load design systems on mount
+  useEffect(() => { loadDesignSystems() }, [loadDesignSystems])
 
   // Load RAG config and persisted settings on workspace change. Training always starts OFF.
   useEffect(() => {
@@ -387,6 +394,72 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
           </button>
         </SidebarInfoSection>
         {tokenSaverEnabled && <p className="text-[10px] text-amber-500 mt-1 ml-5">Context compressed — {tokenSaverLevel} mode</p>}
+      </div>
+
+      {/* Design System toggle */}
+      <div className="px-3 py-1.5 border-t border-(--color-border)">
+        <SidebarInfoSection data={{
+          title: 'Design System',
+          summary: 'Injects a brand design system (colors, typography, components, spacing) into every AI message so the AI generates pixel-perfect UI code matching the selected brand.',
+          useCases: [
+            'Generate UI components that match Stripe\'s exact design language',
+            'Prototype in Vercel or Linear\'s visual style instantly',
+            'Enforce brand consistency across AI-generated code',
+            'Reference real design tokens — not generic placeholder values',
+          ],
+          howItWorks: 'When active, the full DESIGN.md for the selected brand is appended to every message as a <design_system> context block. The AI reads the brand\'s color palette, typography scale, component patterns, spacing system, and shadow definitions before generating any UI code.',
+          tips: [
+            'Select a brand closest to your project\'s visual direction.',
+            'Works best with Agent and Chat modes for UI generation tasks.',
+            'Switch brands per conversation — no global commitment needed.',
+            'Load design systems in Settings → Design if none appear here.',
+          ],
+        }}>
+          <Palette className={cn('w-3.5 h-3.5 shrink-0', activeSystemId ? 'text-teal-500' : 'text-muted-foreground')} />
+          <span className="text-xs flex-1 truncate">{activeDesignName ?? 'Design System'}</span>
+          <button
+            onClick={() => setShowDesignSelector((v) => !v)}
+            className={cn(
+              'text-[10px] px-1.5 py-0.5 rounded border transition-colors shrink-0',
+              activeSystemId
+                ? 'border-teal-500/50 text-teal-500 hover:bg-teal-500/10'
+                : 'border-(--color-border) text-muted-foreground hover:text-(--color-foreground)'
+            )}
+          >
+            {activeSystemId ? 'Change' : 'Select'}
+          </button>
+        </SidebarInfoSection>
+
+        {showDesignSelector && (
+          <div className="mt-1.5 rounded-lg border border-(--color-border) bg-(--color-background) overflow-hidden max-h-48 overflow-y-auto">
+            {activeSystemId && (
+              <button
+                onClick={() => { setActiveDesign(null); setShowDesignSelector(false) }}
+                className="flex items-center gap-1.5 w-full px-2.5 py-1.5 text-left text-[11px] text-muted-foreground hover:bg-(--color-accent) transition-colors border-b border-(--color-border)"
+              >
+                <X className="w-3 h-3" /> Clear
+              </button>
+            )}
+            {designSystems.length === 0 ? (
+              <p className="px-2.5 py-3 text-[11px] text-muted-foreground text-center">No design systems loaded.<br />Open Settings → Design.</p>
+            ) : designSystems.map((ds) => (
+              <button
+                key={ds.id}
+                onClick={() => { setActiveDesign(activeSystemId === ds.id ? null : ds.id); setShowDesignSelector(false) }}
+                className={cn(
+                  'flex items-center justify-between gap-2 w-full px-2.5 py-1.5 text-left text-[11px] transition-colors',
+                  activeSystemId === ds.id
+                    ? 'bg-teal-500/10 text-teal-500'
+                    : 'hover:bg-(--color-accent) text-(--color-foreground)'
+                )}
+              >
+                <span className="truncate">{ds.name}</span>
+                {activeSystemId === ds.id && <span className="text-[10px] font-semibold shrink-0">Active</span>}
+              </button>
+            ))}
+          </div>
+        )}
+        {activeSystemId && <p className="text-[10px] text-teal-500 mt-1 ml-5">{activeDesignName} injected into context</p>}
       </div>
 
       {/* Footer */}

@@ -16,6 +16,8 @@ extraResources:
       - "!**/__pycache__/**"
       - "!*.pyc"
       - "!*.egg-info/**"
+  - from: resources/skills/
+    to: skills/
 mac:
   category: public.app-category.developer-tools
   icon: resources/icon.icns

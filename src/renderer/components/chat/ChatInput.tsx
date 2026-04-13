@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect, type KeyboardEvent } from 'react'
 import {
   Send, Square, X, Database, ClipboardList, Wrench, Brain,
-  Search, Trash2, FileText, Pin, FolderOpen, Terminal, Bot, Zap, BookOpen, RefreshCw, Plus, Paperclip,
+  Search, Trash2, FileText, Pin, FolderOpen, Terminal, Bot, Zap, BookOpen, RefreshCw, Plus, Paperclip, Palette,
 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useChatStore } from '../../stores/chatStore'
@@ -13,6 +13,7 @@ import { useLocalAgentStore } from '../../stores/localAgentStore'
 import { useStreamingChat } from '../../hooks/useStreamingChat'
 import type { ChatMode } from '../../types/modes'
 import { ragClient } from '../../services/ragClient'
+import { useDesignSystemsStore } from '../../stores/designSystemsStore'
 
 // ── Slash command definitions ───────────────────────────────────────────────
 
@@ -49,6 +50,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { name: '/sync', description: 'Sync RAG index', icon: RefreshCw, color: 'text-green-500', action: 'action', actionId: 'sync' },
   { name: '/new', description: 'Create a new project with local agent', icon: Plus, color: 'text-emerald-500', action: 'action', actionId: 'newProject' },
   { name: '/compress', description: 'Compress a context file to save tokens (caveman format)', icon: Zap, color: 'text-amber-500', action: 'send', sendText: '/compress ' },
+  { name: '/design', description: 'Set active design system (e.g. /design vercel)', icon: Palette, color: 'text-teal-500', action: 'action', actionId: 'design' },
 ]
 
 // ── Component ───────────────────────────────────────────────────────────────
@@ -57,6 +59,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
   const [value, setValue] = useState('')
   const [showCommands, setShowCommands] = useState(false)
   const [selectedIdx, setSelectedIdx] = useState(0)
+  const [showDesignPicker, setShowDesignPicker] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const commandListRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -70,6 +73,10 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
 
   const ragReady = useRagStore((s) => s.isReady)
   const ragActive = ragReady || vdbConfig.enabled
+  const { systems: designSystems, activeSystemId, setActive: setActiveDesign, load: loadDesignSystems } = useDesignSystemsStore()
+  const activeDesignName = designSystems.find((s) => s.id === activeSystemId)?.name
+
+  useEffect(() => { loadDesignSystems() }, [loadDesignSystems])
 
   // Filter commands based on what user typed after "/"
   const query = value.startsWith('/') ? value.slice(1).toLowerCase() : ''
@@ -125,6 +132,18 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
       if (cmd.actionId === 'newProject') {
         openProjectWizard()
       }
+      if (cmd.actionId === 'design') {
+        // If typed "/design vercel", extract the brand slug from the value
+        const parts = value.trim().split(/\s+/)
+        if (parts.length > 1) {
+          const slug = parts[1].toLowerCase()
+          const match = designSystems.find((s) => s.id === slug || s.name.toLowerCase() === slug)
+          if (match) setActiveDesign(match.id)
+          else setShowDesignPicker(true)
+        } else {
+          setShowDesignPicker(true)
+        }
+      }
       return
     }
   }
@@ -163,7 +182,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
     setValue('')
     setAttachedFiles([])
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
-    await sendMessage(fullText, pinnedFiles, ragActive, mode === 'agent', mode === 'plan', mode === 'reason', mode === 'local-agent', images.length > 0 ? images : undefined)
+    await sendMessage(fullText, pinnedFiles, ragActive, mode === 'agent' || mode === 'tdd' || mode === 'debug', mode === 'plan', mode === 'reason', mode === 'local-agent', images.length > 0 ? images : undefined, mode === 'tdd', mode === 'debug')
   }, [value, attachedFiles, isStreaming, sendMessage, pinnedFiles, ragActive, mode])
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -356,6 +375,56 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
         >
           <Paperclip className="w-4 h-4" />
         </button>
+
+        {/* Design system picker */}
+        <div className="relative shrink-0">
+          <button
+            onClick={() => setShowDesignPicker((v) => !v)}
+            title={activeDesignName ? `Design: ${activeDesignName}` : 'Select design system'}
+            className={cn(
+              'flex items-center justify-center w-9 h-9 rounded-xl border transition-colors',
+              activeSystemId
+                ? 'border-teal-500/50 bg-teal-500/10 text-teal-500 hover:bg-teal-500/20'
+                : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-accent)]'
+            )}
+          >
+            <Palette className="w-4 h-4" />
+          </button>
+          {showDesignPicker && (
+            <div className="absolute bottom-full left-0 mb-1 w-52 rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] shadow-lg z-50 overflow-hidden">
+              <div className="px-3 py-2 border-b border-[var(--color-border)]">
+                <p className="text-xs font-medium text-[var(--color-muted-foreground)]">Design System</p>
+              </div>
+              <div className="max-h-56 overflow-y-auto">
+                {activeSystemId && (
+                  <button
+                    onClick={() => { setActiveDesign(null); setShowDesignPicker(false) }}
+                    className="flex items-center gap-2 w-full px-3 py-2 text-left text-xs text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] transition-colors border-b border-[var(--color-border)]"
+                  >
+                    <X className="w-3 h-3" /> Clear
+                  </button>
+                )}
+                {designSystems.length === 0 ? (
+                  <p className="px-3 py-4 text-xs text-[var(--color-muted-foreground)] text-center">No design systems cached.<br />Open Settings → Design to load them.</p>
+                ) : designSystems.map((ds) => (
+                  <button
+                    key={ds.id}
+                    onClick={() => { setActiveDesign(activeSystemId === ds.id ? null : ds.id); setShowDesignPicker(false) }}
+                    className={cn(
+                      'flex items-center justify-between gap-2 w-full px-3 py-2 text-left text-xs transition-colors',
+                      activeSystemId === ds.id
+                        ? 'bg-teal-500/10 text-teal-500'
+                        : 'hover:bg-[var(--color-accent)] text-[var(--color-foreground)]'
+                    )}
+                  >
+                    <span>{ds.name}</span>
+                    {activeSystemId === ds.id && <span className="text-[10px] font-semibold">Active</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
         <textarea
           ref={textareaRef}
           value={value}

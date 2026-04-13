@@ -49,3 +49,6 @@ backend/agentdesk_rag/**/__pycache__/
 
 # Port files (temp)
 *.port
+
+# electron-vite temp config snapshots
+electron.vite.config.*.mjs

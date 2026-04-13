@@ -2,17 +2,19 @@ import { useState, useEffect, type ElementType } from 'react'
 import { Dialog, DialogContent, DialogClose, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
-import { Eye, EyeOff, ExternalLink, Shield, ShieldOff, ShieldCheck, Info, KeyRound, Database, Bot, Palette, Sparkles, X } from 'lucide-react'
+import { Eye, EyeOff, ExternalLink, Shield, ShieldOff, ShieldCheck, Info, KeyRound, Database, Bot, Palette, Sparkles, X, Zap } from 'lucide-react'
 import { PROVIDERS } from '../../constants/providers'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { RagSettings } from './RagSettings'
 import { OllamaSettings } from './OllamaSettings'
+import { SkillsPanel } from './SkillsPanel'
+import { DesignSystemsPanel } from './DesignSystemsPanel'
 import type { ProviderId } from '../../types/provider'
 import { bridge } from '../../bridge/electron'
 import { uploadTrainingFile, createFineTuneJob, listFineTuneJobs, FINE_TUNE_BASE_MODELS, type FineTuneJob } from '../../services/fineTune'
 
-type Tab = 'keys' | 'rag' | 'ollama' | 'appearance' | 'privacy' | 'finetune'
+type Tab = 'keys' | 'rag' | 'ollama' | 'appearance' | 'privacy' | 'finetune' | 'skills' | 'design'
 
 interface Props {
   open: boolean
@@ -291,6 +293,8 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
               { id: 'appearance', icon: Palette, label: 'Appearance', tip: 'Switch between light/dark/system theme and configure Save Chats to record conversations as a local dataset.' },
               { id: 'privacy', icon: ShieldCheck, label: 'Privacy', tip: 'Control whether AI providers can use your data for training. Privacy Mode ON sends opt-out headers with every request.' },
               { id: 'finetune', icon: Sparkles, label: 'Fine-Tune', tip: 'Use your saved conversations to train a custom AI model on OpenAI. Requires 10+ saved examples.' },
+              { id: 'skills', icon: Zap, label: 'Skills', tip: 'Enable superpowers skills per-agent: TDD enforcement, systematic debugging, code review standards, and more.' },
+              { id: 'design', icon: Palette, label: 'Design', tip: 'Inject a brand design system (Airbnb, Vercel, Stripe, Spotify, 58 total) into every AI message to generate pixel-perfect UI.' },
             ] as { id: Tab; icon: ElementType; label: string; tip: string }[]).map(({ id, icon: Icon, label, tip }) => (
               <div key={id} className="flex items-center gap-1">
                 <button
@@ -811,6 +815,28 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                 </div>
               )}
 
+            </section>
+          )}
+
+          {/* Design Systems tab */}
+          {tab === 'design' && (
+            <section className="space-y-4">
+              <div>
+                <p className="text-sm font-semibold">Design Systems</p>
+                <p className="text-xs text-[var(--color-muted-foreground)] mt-0.5">58 real-world design systems ready to inject into your AI context.</p>
+              </div>
+              <DesignSystemsPanel />
+            </section>
+          )}
+
+          {/* Skills tab */}
+          {tab === 'skills' && (
+            <section className="space-y-4">
+              <div>
+                <p className="text-sm font-semibold">Skills Library</p>
+                <p className="text-xs text-[var(--color-muted-foreground)] mt-0.5">Inject specialized behavior into the agent's system prompt.</p>
+              </div>
+              <SkillsPanel />
             </section>
           )}
             </div>{/* space-y-6 */}

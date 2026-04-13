@@ -38,4 +38,20 @@ export function registerGitIpc(): void {
   }) => {
     return gitService.gitGrep(workspacePath, pattern, fileGlob)
   })
+
+  ipcMain.handle(IPC.GIT_WORKTREE_CREATE, (_e, { workspacePath, branch, path }: {
+    workspacePath: string; branch: string; path: string
+  }) => {
+    return gitService.createWorktree(workspacePath, branch, path)
+  })
+
+  ipcMain.handle(IPC.GIT_WORKTREE_REMOVE, (_e, { workspacePath, path }: {
+    workspacePath: string; path: string
+  }) => {
+    return gitService.removeWorktree(workspacePath, path)
+  })
+
+  ipcMain.handle(IPC.GIT_WORKTREE_LIST, (_e, { workspacePath }: { workspacePath: string }) => {
+    return gitService.listWorktrees(workspacePath)
+  })
 }

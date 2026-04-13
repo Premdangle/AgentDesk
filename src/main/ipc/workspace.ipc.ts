@@ -6,6 +6,7 @@ import { initWorkspace, getRecentWorkspaces, removeRecentWorkspace, clearRecentW
 import { startWatcher, stopWatcher } from '../services/watcher.service'
 import { buildIndex } from '../services/indexer.service'
 import { getWorkspaceConfig } from '../services/workspace.service'
+import { refresh as refreshDesignSystems } from '../services/designSystems.service'
 
 export function registerWorkspaceIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.WORKSPACE_OPEN_DIALOG, async () => {
@@ -70,6 +71,9 @@ async function openWorkspace(workspacePath: string, win: BrowserWindow) {
       }
     }).catch(() => {})
   }
+
+  // Background refresh of design systems — non-blocking, best-effort
+  refreshDesignSystems().catch(() => {})
 
   return info
 }

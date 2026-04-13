@@ -7,6 +7,7 @@ import { useVectorDbStore } from '../stores/vectordbStore'
 import { useRagStore } from '../stores/ragStore'
 import { useLocalAgentStore } from '../stores/localAgentStore'
 import { useModeStore } from '../stores/modeStore'
+import { useDesignSystemsStore } from '../stores/designSystemsStore'
 import { ragClient } from '../services/ragClient'
 import { usePermissionStore } from '../stores/permissionStore'
 import { useFileStore } from '../stores/fileStore'
@@ -152,6 +153,61 @@ When the user says "next", "go", "continue", or "execute":
 - After executing, update the plan file by changing "- [ ]" to "- [x]" for that step using edit_file
 - Tell the user what you did and ask if they want to continue
 - Execute only ONE step per message, then wait for approval`
+
+const TDD_SYSTEM_PROMPT = `
+
+You are in TDD MODE. Follow these rules strictly:
+
+**THE IRON LAW: NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST**
+
+Red-Green-Refactor cycle:
+1. RED: Write a failing test for the next behavior. Run it. Confirm it fails for the right reason.
+2. GREEN: Write the minimal code to make the test pass. Nothing more.
+3. REFACTOR: Clean up duplication and names. Keep tests green.
+4. Repeat.
+
+Rules:
+- If you write production code before a failing test exists, delete it and start over
+- Always run tests after writing them to confirm they fail correctly
+- Write minimal code — no extra features, no over-engineering
+- Fix any other tests you break before proceeding
+- Never fix bugs without first writing a failing test that reproduces the bug
+
+Before marking work complete, verify:
+- [ ] Every new function has a test written first
+- [ ] You watched each test fail before implementing
+- [ ] All tests pass
+- [ ] No errors or warnings`
+
+const DEBUG_SYSTEM_PROMPT = `
+
+You are in SYSTEMATIC DEBUGGING MODE. Follow these rules strictly:
+
+**THE IRON LAW: NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST**
+
+Four phases — complete each before proceeding to the next:
+
+**Phase 1: Root Cause Investigation**
+- Read error messages completely, including stack traces
+- Reproduce the issue consistently — what are the exact steps?
+- Check recent changes (git diff, recent commits)
+- In multi-component systems: add diagnostic logging at each layer, gather evidence showing WHERE it breaks
+
+**Phase 2: Pattern Analysis**
+- Find working examples of similar code in the codebase
+- Compare working vs broken — list every difference, however small
+
+**Phase 3: Hypothesis and Testing**
+- Form ONE specific hypothesis: "I think X is the root cause because Y"
+- Make the smallest possible change to test it
+- One variable at a time — don't fix multiple things at once
+
+**Phase 4: Implementation**
+- Create a failing test reproducing the bug (follow TDD)
+- Implement one fix for the root cause
+- Verify: test passes, no other tests broken
+
+**If 3+ fixes fail: STOP — question the architecture, discuss with the user before trying again**`
 
 // ── Standalone functions (no hook deps, easy to test) ────────────────────────
 
@@ -590,23 +646,32 @@ export function useStreamingChat() {
     planMode = false,
     reasonMode = false,
     localAgentMode = false,
-    images?: ImageContent[]
+    images?: ImageContent[],
+    tddMode = false,
+    debugMode = false
   ) => {
     if (!workspace || !activeAgent) return
     const workspacePath = workspace.path
     const agentName = activeAgent.name
     const providerId = activeAgent.providerId as ProviderId
 
+    const { activeSystemId: designSystemId, getContent: getDesignContent } = useDesignSystemsStore.getState()
+
     // Build full context in parallel — each resolver catches its own errors
-    const [contextText, pinned, rag, memoryContext, instructionsText] = await Promise.all([
+    const [contextText, pinned, rag, memoryContext, instructionsText, skillsPrompt, designSystemContent] = await Promise.all([
       resolveContext(workspacePath, agentName, content).catch(() => ''),
       resolvePinnedFiles(workspacePath, pinnedFiles).catch(() => ({ attachments: [] as AgentMessage['attachments'], text: '' })),
       useRag ? resolveRag(workspacePath, content, vectordb).catch(() => ({ text: '', results: [] as SearchResult[] })) : { text: '', results: [] as SearchResult[] },
       resolveMemory(workspacePath, agentName).catch(() => ''),
       resolveInstructions(workspacePath).catch(() => ''),
+      bridge.skills.buildPrompt(workspacePath, agentName).catch(() => ''),
+      designSystemId ? getDesignContent(designSystemId).catch(() => null) : Promise.resolve(null),
     ])
 
-    const fullContent = content + instructionsText + contextText + pinned.text + rag.text
+    const designBlock = designSystemContent
+      ? `\n\n<design_system name="${useDesignSystemsStore.getState().systems.find((s) => s.id === designSystemId)?.name ?? designSystemId}">\n${designSystemContent}\n</design_system>`
+      : ''
+    const fullContent = content + instructionsText + contextText + pinned.text + rag.text + designBlock
 
     addUserMessage(workspacePath, agentName, content, pinned.attachments?.length ? pinned.attachments : undefined)
     const assistantId = addAssistantPlaceholder()
@@ -622,11 +687,20 @@ export function useStreamingChat() {
 
     // Build the agent config, optionally augmenting the system prompt for Plan mode
     const agentConfig = { ...(activeAgent as AgentConfig) }
+    if (skillsPrompt) {
+      agentConfig.systemPrompt = skillsPrompt + '\n\n' + agentConfig.systemPrompt
+    }
     if (planMode) {
       agentConfig.systemPrompt += PLAN_SYSTEM_PROMPT
     }
     if (reasonMode) {
       agentConfig.systemPrompt += REASON_SYSTEM_PROMPT
+    }
+    if (tddMode) {
+      agentConfig.systemPrompt += TDD_SYSTEM_PROMPT
+    }
+    if (debugMode) {
+      agentConfig.systemPrompt += DEBUG_SYSTEM_PROMPT
     }
     const { tokenSaverEnabled, tokenSaverLevel } = useModeStore.getState()
     if (tokenSaverEnabled) {

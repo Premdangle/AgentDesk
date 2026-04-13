@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MessageSquare, ClipboardList, Wrench, Brain, Cpu, Info, X } from 'lucide-react'
+import { MessageSquare, ClipboardList, Wrench, Brain, Cpu, Info, X, FlaskConical, Bug } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import type { ChatMode } from '../../types/modes'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '../ui/dialog'
@@ -109,6 +109,46 @@ const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; co
         'Qwen2.5-Coder:7b and DeepSeek-Coder are best for code tasks.',
         'M2/M3 Pro/Max runs 7B models at 40–80 tok/s — fast enough for agent loops.',
         'Requires Ollama running: brew install ollama && ollama serve',
+      ],
+    },
+  },
+  {
+    id: 'tdd', label: 'TDD', icon: FlaskConical,
+    color: 'text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10',
+    activeColor: 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/50',
+    info: {
+      summary: 'Enforces Red→Green→Refactor. The agent must write a failing test before any production code. Based on the test-driven-development superskill.',
+      useCases: [
+        'New features where correctness must be provable',
+        'Bug fixes — test reproduces the bug, fix makes it green',
+        'Refactoring — test suite guards against regressions',
+        'Code with edge cases that must be explicitly covered',
+      ],
+      howItWorks: 'Injects a strict TDD system prompt into the agent\'s context. The agent is instructed to write the failing test first, run it to confirm it fails, then write minimal code to pass. Agent mode tools are active so it can run tests.',
+      tips: [
+        'Requires a test runner in your project (vitest, jest, pytest, etc.).',
+        'The agent will use run_terminal to execute tests automatically.',
+        'Works best when your project already has a test setup configured.',
+      ],
+    },
+  },
+  {
+    id: 'debug', label: 'Debug', icon: Bug,
+    color: 'text-muted-foreground hover:text-red-600 hover:bg-red-500/10',
+    activeColor: 'text-red-600 dark:text-red-400 bg-red-500/10 border-red-500/50',
+    info: {
+      summary: 'Systematic root-cause debugging. No fixes without investigation first. Four-phase process: investigate → analyze → hypothesize → implement.',
+      useCases: [
+        'Bugs with non-obvious root causes',
+        'Flaky tests or intermittent failures',
+        'Issues that have had multiple failed fix attempts',
+        'Complex multi-component failures',
+      ],
+      howItWorks: 'Injects a systematic debugging system prompt. Agent must complete Phase 1 (root cause investigation) before proposing any fix. After 3+ failed fixes, it stops and questions the architecture instead of guessing more.',
+      tips: [
+        'Use this when "just try X" guessing has already failed.',
+        'The agent will add diagnostic logging to gather evidence before fixing.',
+        'Pairs well with TDD mode — debug first, then write the regression test.',
       ],
     },
   },

@@ -259,6 +259,63 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       required: ['path'],
     },
   },
+  // ── Subagent tools ────────────────────────────────────────────────────────
+  {
+    name: 'dispatch_subagent',
+    description: 'Spawn a background subtask to handle an independent problem. Returns a taskId immediately. Use get_subagent_result to poll for completion.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'The complete, self-contained task for the subagent. Include all context it needs.' },
+        tools: { type: 'string', description: 'Optional comma-separated list of tools the subagent should use. Defaults to all tools.' },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
+    name: 'get_subagent_result',
+    description: 'Poll the result of a dispatched subagent task. Returns the result if complete, or "pending" if still running.',
+    parameters: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string', description: 'The taskId returned by dispatch_subagent.' },
+      },
+      required: ['task_id'],
+    },
+  },
+  // ── Git worktree tools ────────────────────────────────────────────────────
+  {
+    name: 'create_worktree',
+    description: 'Create an isolated git worktree for working on a feature branch without affecting the main workspace.',
+    parameters: {
+      type: 'object',
+      properties: {
+        branch: { type: 'string', description: 'Branch name to create in the worktree.' },
+        path: { type: 'string', description: 'Optional relative path for the worktree directory (e.g. .worktrees/my-feature).' },
+      },
+      required: ['branch'],
+    },
+  },
+  {
+    name: 'remove_worktree',
+    description: 'Remove a git worktree when the work is complete or abandoned.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative path to the worktree to remove.' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'list_worktrees',
+    description: 'List all active git worktrees in the current repository.',
+    parameters: {
+      type: 'object',
+      properties: {},
+      required: [],
+    },
+  },
 ]
 
 export function needsPermission(toolName: string): boolean {
@@ -593,6 +650,61 @@ export async function executeTool(
         const success = await bridge.versioning.revert(workspacePath, relPath, timestamp)
         if (!success) return { id, content: `Error: version ${timestamp} not found for ${relPath}`, isError: true }
         return { id, content: `Reverted ${relPath} to version from ${new Date(timestamp).toISOString()}`, isError: false }
+      }
+
+      case 'dispatch_subagent': {
+        const prompt = args['prompt'] as string
+        if (!prompt) return { id, content: 'Error: dispatch_subagent requires a "prompt" argument', isError: true }
+        // Create a background task using the current agent's provider/model
+        const { useAgentStore } = await import('../stores/agentStore')
+        const { useWorkspaceStore } = await import('../stores/workspaceStore')
+        const agent = useAgentStore.getState().activeAgent
+        const ws = useWorkspaceStore.getState().workspace
+        if (!agent || !ws) return { id, content: 'Error: no active agent or workspace', isError: true }
+        const task = await bridge.tasks.create(ws.path, agent.name, prompt, agent.providerId, agent.modelId, agent.systemPrompt ?? '')
+        await bridge.tasks.start(ws.path, task.id)
+        return { id, content: `Subagent dispatched. taskId: ${task.id}\nUse get_subagent_result with this taskId to poll for completion.`, isError: false }
+      }
+
+      case 'get_subagent_result': {
+        const taskId = args['task_id'] as string
+        if (!taskId) return { id, content: 'Error: get_subagent_result requires a "task_id" argument', isError: true }
+        const { useWorkspaceStore } = await import('../stores/workspaceStore')
+        const ws = useWorkspaceStore.getState().workspace
+        if (!ws) return { id, content: 'Error: no active workspace', isError: true }
+        const task = await bridge.tasks.get(ws.path, taskId)
+        if (!task) return { id, content: `Error: task ${taskId} not found`, isError: true }
+        if (task.status === 'running' || task.status === 'pending') {
+          return { id, content: `pending — task ${taskId} is still running (status: ${task.status})`, isError: false }
+        }
+        if (task.status === 'failed') {
+          return { id, content: `Task failed: ${task.error ?? 'unknown error'}`, isError: true }
+        }
+        return { id, content: task.result ?? 'Task completed with no output.', isError: false }
+      }
+
+      case 'create_worktree': {
+        const branch = args['branch'] as string
+        const wtPath = (args['path'] as string) || `.worktrees/${branch}`
+        if (!branch) return { id, content: 'Error: create_worktree requires a "branch" argument', isError: true }
+        const result = await bridge.git.createWorktree(workspacePath, branch, wtPath)
+        if (!result.success) return { id, content: `Error: ${result.error}`, isError: true }
+        return { id, content: `Worktree created at ${wtPath} on branch ${branch}`, isError: false }
+      }
+
+      case 'remove_worktree': {
+        const wtPath = args['path'] as string
+        if (!wtPath) return { id, content: 'Error: remove_worktree requires a "path" argument', isError: true }
+        const result = await bridge.git.removeWorktree(workspacePath, wtPath)
+        if (!result.success) return { id, content: `Error: ${result.error}`, isError: true }
+        return { id, content: `Worktree at ${wtPath} removed.`, isError: false }
+      }
+
+      case 'list_worktrees': {
+        const result = await bridge.git.listWorktrees(workspacePath)
+        if (!result.success) return { id, content: `Error: ${result.error}`, isError: true }
+        const list = result.worktrees?.map((w) => `  ${w.path} → ${w.branch} (${w.status})`).join('\n') ?? ''
+        return { id, content: list ? `Active worktrees:\n${list}` : 'No worktrees found.', isError: false }
       }
 
       default: {

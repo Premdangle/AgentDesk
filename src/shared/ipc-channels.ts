@@ -189,6 +189,25 @@ export const IPC = {
   SYNC_EVENT: 'sync:event',
   FILE_CHANGED: 'file:changed',
   INDEX_UPDATED: 'index:updated',
+
+  // Git worktrees
+  GIT_WORKTREE_CREATE: 'git:worktreeCreate',
+  GIT_WORKTREE_REMOVE: 'git:worktreeRemove',
+  GIT_WORKTREE_LIST: 'git:worktreeList',
+
+  // Design Systems
+  DESIGN_SYSTEMS_LIST: 'designSystems:list',
+  DESIGN_SYSTEMS_GET: 'designSystems:get',
+  DESIGN_SYSTEMS_REFRESH: 'designSystems:refresh',
+  DESIGN_SYSTEMS_EXTRACT: 'designSystems:extract',
+
+  // Skills
+  SKILLS_LIST: 'skills:list',
+  SKILLS_GET_ENABLED: 'skills:getEnabled',
+  SKILLS_TOGGLE: 'skills:toggle',
+  SKILLS_BUILD_PROMPT: 'skills:buildPrompt',
+  SKILLS_SAVE_CUSTOM: 'skills:saveCustom',
+  SKILLS_DELETE_CUSTOM: 'skills:deleteCustom',
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]
