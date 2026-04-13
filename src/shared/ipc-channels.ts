@@ -221,6 +221,8 @@ export const IPC = {
   // Skills library (claude-skills)
   SKILLS_BROWSE_LIBRARY: 'skills:browseLibrary',
   SKILLS_INSTALL_FROM_LIBRARY: 'skills:installFromLibrary',
+  SKILLS_GET_BUNDLED_PATH: 'skills:getBundledPath',
+  SKILLS_UPDATE_REPOS: 'skills:updateRepos',
 
   // OpenClaw AI gateway
   OPENCLAW_STATUS: 'openclaw:status',

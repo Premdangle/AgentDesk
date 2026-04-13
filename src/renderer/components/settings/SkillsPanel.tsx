@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react'
-import { FlaskConical, Bug, GitPullRequest, GitBranch, CheckCircle, GitCommit, Zap, Plus, Trash2, ChevronDown, ChevronRight, BookOpen, Search, CheckCircle2, Loader2 } from 'lucide-react'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { FlaskConical, Bug, GitPullRequest, GitBranch, CheckCircle, GitCommit, Zap, Plus, Trash2, ChevronDown, ChevronRight, BookOpen, Search, CheckCircle2, Loader2, RefreshCw } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useSkillsStore, type SkillDef } from '../../stores/skillsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
@@ -7,6 +7,13 @@ import { useAgentStore } from '../../stores/agentStore'
 import { bridge } from '../../bridge/electron'
 
 const SKILLS_LIBRARY_PATH_KEY = 'skillsLibraryPath'
+const DEFAULT_REPOS = [
+  { url: 'https://github.com/anthropics/skills.git', name: 'skills' },
+  { url: 'https://github.com/alirezarezvani/claude-skills.git', name: 'claude-skills' },
+  { url: 'https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering.git', name: 'agent-skills' },
+  { url: 'https://github.com/coreyhaines31/marketingskills.git', name: 'marketing' },
+  { url: 'https://github.com/PleasePrompto/notebooklm-skill.git', name: 'notebooklm-skill' },
+]
 
 const SKILL_ICONS: Record<string, typeof Zap> = {
   FlaskConical,
@@ -42,6 +49,10 @@ const DOMAIN_LABEL: Record<string, string> = {
   'ra-qm-team': 'Regulatory & Quality',
   'business-growth': 'Business Growth',
   'finance': 'Finance',
+  'skills': 'Specialty Skills',
+  'agent-skills': 'Context Engineering',
+  'marketing': 'Marketing',
+  'notebooklm': 'NotebookLM',
 }
 
 interface LibrarySkill {
@@ -50,6 +61,7 @@ interface LibrarySkill {
   description: string
   domain: string
   folderPath: string
+  content: string
 }
 
 function SkillCard({ skill, enabled, workspacePath, agentName }: {
@@ -107,7 +119,7 @@ function SkillCard({ skill, enabled, workspacePath, agentName }: {
           >
             <span className={cn(
               'absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all',
-              enabled ? 'left-[18px]' : 'left-0.5'
+              enabled ? 'left-4.5' : 'left-0.5'
             )} />
           </button>
         </div>
@@ -123,14 +135,46 @@ function SkillCard({ skill, enabled, workspacePath, agentName }: {
   )
 }
 
-function LibrarySkillCard({ skill, workspacePath, onInstalled }: {
+function LibrarySkillCard({ skill, workspacePath, onInstalled, alreadyInstalled, agent }: {
   skill: LibrarySkill
   workspacePath: string
   onInstalled: () => void
+  alreadyInstalled: boolean
+  agent: import('@/types/agent').AgentConfig | null
 }) {
   const [installing, setInstalling] = useState(false)
   const [installed, setInstalled] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [summary, setSummary] = useState<string | null>(null)
+  const [summarising, setSummarising] = useState(false)
   const colorClass = SKILL_COLORS.blue
+
+  async function handleToggle() {
+    setExpanded(v => !v)
+    if (!expanded && summary === null && skill.content && agent) {
+      setSummarising(true)
+      try {
+        const { getAdapter } = await import('../../providers/registry')
+        const localProviders = ['ollama']
+        const isLocal = localProviders.includes(agent.providerId)
+        const apiKey = isLocal ? '' : (await bridge.config.getKey(workspacePath, agent.providerId as any) ?? '')
+        if (!isLocal && !apiKey) { setSummary('No API key configured for this agent.'); return }
+        const adapter = getAdapter(agent.providerId as any)
+        const gen = adapter.streamChat({
+          model: agent.modelId,
+          apiKey,
+          maxTokens: 200,
+          messages: [{ role: 'user', content: `Summarise what this skill does in 2-3 sentences, plain text only:\n\n${skill.content.slice(0, 3000)}` }],
+        })
+        let out = ''
+        for await (const chunk of gen) { out += chunk; setSummary(out) }
+      } catch (e) {
+        setSummary('Could not generate summary.')
+      } finally {
+        setSummarising(false)
+      }
+    }
+  }
 
   async function handleInstall() {
     setInstalling(true)
@@ -146,34 +190,58 @@ function LibrarySkillCard({ skill, workspacePath, onInstalled }: {
   }
 
   return (
-    <div className="rounded-lg border border-(--color-border) p-3 flex items-start gap-3 hover:border-(--color-primary)/30 transition-colors">
-      <div className={cn('w-7 h-7 rounded-md flex items-center justify-center shrink-0 mt-0.5', colorClass)}>
-        <BookOpen className="w-3.5 h-3.5" />
+    <div className={cn('rounded-lg border transition-colors', expanded ? 'border-(--color-primary)/30' : 'border-(--color-border) hover:border-(--color-primary)/30')}>
+      <div className="p-3 flex items-start gap-3">
+        <div className={cn('w-7 h-7 rounded-md flex items-center justify-center shrink-0 mt-0.5', colorClass)}>
+          <BookOpen className="w-3.5 h-3.5" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <span className="text-sm font-medium">{skill.name}</span>
+          {skill.description && (
+            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed line-clamp-2">{skill.description}</p>
+          )}
+        </div>
+        <button
+          onClick={handleToggle}
+          className="shrink-0 p-1 text-muted-foreground hover:text-(--color-foreground) transition-colors"
+          title="AI summary"
+        >
+          {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+        </button>
+        <button
+          onClick={handleInstall}
+          disabled={installing || installed || alreadyInstalled}
+          className={cn(
+            'shrink-0 text-[10px] px-2.5 py-1 rounded border transition-colors flex items-center gap-1',
+            installed || alreadyInstalled
+              ? 'border-green-500/30 text-green-600 bg-green-500/10'
+              : 'border-(--color-border) text-muted-foreground hover:border-(--color-primary)/50 hover:text-(--color-foreground)'
+          )}
+        >
+          {installing ? (
+            <Loader2 className="w-3 h-3 animate-spin" />
+          ) : installed || alreadyInstalled ? (
+            <><CheckCircle2 className="w-3 h-3" /> Installed</>
+          ) : (
+            'Install'
+          )}
+        </button>
       </div>
-      <div className="flex-1 min-w-0">
-        <span className="text-sm font-medium">{skill.name}</span>
-        {skill.description && (
-          <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed line-clamp-2">{skill.description}</p>
-        )}
-      </div>
-      <button
-        onClick={handleInstall}
-        disabled={installing || installed}
-        className={cn(
-          'shrink-0 text-[10px] px-2.5 py-1 rounded border transition-colors flex items-center gap-1',
-          installed
-            ? 'border-green-500/30 text-green-600 bg-green-500/10'
-            : 'border-(--color-border) text-muted-foreground hover:border-(--color-primary)/50 hover:text-(--color-foreground)'
-        )}
-      >
-        {installing ? (
-          <Loader2 className="w-3 h-3 animate-spin" />
-        ) : installed ? (
-          <><CheckCircle2 className="w-3 h-3" /> Installed</>
-        ) : (
-          'Install'
-        )}
-      </button>
+      {expanded && (
+        <div className="px-3 pb-3 border-t border-(--color-border) pt-2">
+          {summarising ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
+              <Loader2 className="w-3 h-3 animate-spin" /> Summarising…
+            </div>
+          ) : summary ? (
+            <p className="text-xs text-muted-foreground leading-relaxed">{summary}</p>
+          ) : !agent ? (
+            <p className="text-xs text-muted-foreground italic">Select an agent to enable AI summaries.</p>
+          ) : !skill.content ? (
+            <p className="text-xs text-muted-foreground italic">Restart the app to enable skill previews.</p>
+          ) : null}
+        </div>
+      )}
     </div>
   )
 }
@@ -198,45 +266,110 @@ export function SkillsPanel() {
   const [libraryLoading, setLibraryLoading] = useState(false)
   const [libraryQuery, setLibraryQuery] = useState('')
   const [libraryPath, setLibraryPath] = useState<string>('')
+  const [libraryError, setLibraryError] = useState<string | null>(null)
+  const [updating, setUpdating] = useState(false)
+  const [updateLogs, setUpdateLogs] = useState<string[]>([])
+  const [showRepoConfig, setShowRepoConfig] = useState(false)
+  const [repos, setRepos] = useState<Array<{ url: string; name: string }>>(() => {
+    try { return JSON.parse(localStorage.getItem('skillsRepos') ?? '') } catch { return [] }
+  })
+  const updateLogRef = useRef<HTMLDivElement>(null)
+
+  const loadLibrary = useCallback(async (path: string) => {
+    if (!path) return
+    setLibraryLoading(true)
+    setLibraryError(null)
+    try {
+      const results = await bridge.skills.browseLibrary(path)
+      if (results.length === 0) setLibraryError('No skills found in this folder.')
+      setLibrarySkills(results)
+    } catch {
+      setLibrarySkills([])
+      setLibraryError('Could not read skills library. Check the folder path.')
+    } finally {
+      setLibraryLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
     if (workspace) {
       load(workspace.path, activeAgent?.name ?? '')
-      // Load saved library path from settings
-      bridge.config.get(workspace.path).then((cfg) => {
-        const saved = (cfg.settings as Record<string, unknown>)[SKILLS_LIBRARY_PATH_KEY] as string | undefined
-        if (saved) setLibraryPath(saved)
+    }
+    // Load saved library path from global localStorage, fall back to bundled/fetched path
+    const saved = localStorage.getItem(SKILLS_LIBRARY_PATH_KEY)
+    if (saved) {
+      setLibraryPath(saved)
+      loadLibrary(saved)
+    } else {
+      bridge.skills.getBundledPath().then(async (bundled) => {
+        setLibraryPath(bundled)
+        const results = await bridge.skills.browseLibrary(bundled)
+        if (results.length > 0) {
+          setLibrarySkills(results)
+          localStorage.setItem(SKILLS_LIBRARY_PATH_KEY, bundled)
+        } else {
+          // No skills cached yet — auto-fetch from GitHub on first run
+          autoFetchRepos(bundled)
+        }
       }).catch(() => {})
     }
-  }, [workspace, activeAgent, load])
+  }, [workspace, activeAgent, load, loadLibrary])
 
-  const loadLibrary = useCallback(async (overridePath?: string) => {
-    const p = overridePath ?? libraryPath
-    if (!p) return
-    setLibraryLoading(true)
+  async function autoFetchRepos(fallbackPath: string) {
+    const effectiveRepos = repos.length > 0 ? repos : DEFAULT_REPOS
+    setUpdating(true)
+    setUpdateLogs(['Fetching skills library for the first time…\n'])
     try {
-      const results = await bridge.skills.browseLibrary(p)
-      setLibrarySkills(results)
-    } catch {
-      setLibrarySkills([])
+      const result = await bridge.skills.updateRepos(effectiveRepos)
+      if (result.ok) {
+        setLibraryPath(result.skillsPath)
+        localStorage.setItem(SKILLS_LIBRARY_PATH_KEY, result.skillsPath)
+        await loadLibrary(result.skillsPath)
+      } else {
+        setLibraryPath(fallbackPath)
+      }
     } finally {
-      setLibraryLoading(false)
+      setUpdating(false)
     }
-  }, [libraryPath])
-
-  async function handlePickLibraryFolder() {
-    const picked = await bridge.workspace.pickFolder('Select claude-skills Library Folder')
-    if (!picked || !workspace) return
-    setLibraryPath(picked)
-    await bridge.config.setSetting(workspace.path, SKILLS_LIBRARY_PATH_KEY, picked)
-    loadLibrary(picked)
   }
 
   useEffect(() => {
-    if (activeTab === 'library' && librarySkills.length === 0 && libraryPath) {
-      loadLibrary()
+    const unsub = bridge.on.skillsUpdateLog((msg: string) => {
+      setUpdateLogs(prev => [...prev, msg])
+      if (updateLogRef.current) updateLogRef.current.scrollTop = updateLogRef.current.scrollHeight
+    })
+    return () => { if (typeof unsub === 'function') unsub() }
+  }, [])
+
+  async function handlePickLibraryFolder() {
+    const picked = await bridge.workspace.pickFolder('Select claude-skills Library Folder')
+    if (!picked) return
+    setLibraryPath(picked)
+    localStorage.setItem(SKILLS_LIBRARY_PATH_KEY, picked)
+    loadLibrary(picked)
+  }
+
+  function saveRepos(updated: Array<{ url: string; name: string }>) {
+    setRepos(updated)
+    localStorage.setItem('skillsRepos', JSON.stringify(updated))
+  }
+
+  async function handleUpdateRepos() {
+    const effectiveRepos = repos.length > 0 ? repos : DEFAULT_REPOS
+    setUpdating(true)
+    setUpdateLogs([])
+    setShowRepoConfig(false)
+    try {
+      const result = await bridge.skills.updateRepos(effectiveRepos)
+      if (result.ok) {
+        setLibraryPath(result.skillsPath)
+        localStorage.setItem(SKILLS_LIBRARY_PATH_KEY, result.skillsPath)
+        await loadLibrary(result.skillsPath)
+      }
+    } finally {
+      setUpdating(false)
     }
-  }, [activeTab, librarySkills.length, loadLibrary, libraryPath])
+  }
 
   if (!workspace) {
     return <p className="text-sm text-muted-foreground">Open a workspace to manage skills.</p>
@@ -366,18 +499,100 @@ export function SkillsPanel() {
       {activeTab === 'library' && (
         <>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Browse 235 production-ready skills from the claude-skills library. Click "Install" to add any skill to your workspace.
+            Browse production-ready skills from the bundled library. Use <strong>Update from GitHub</strong> to pull the latest skills.
           </p>
+
+          {/* Repo config + controls */}
+          <div className="rounded-lg border border-(--color-border) bg-(--color-surface) p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium">Skill Repositories</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setShowRepoConfig(v => !v)}
+                  className="text-[10px] text-muted-foreground hover:text-(--color-foreground) underline"
+                >
+                  {showRepoConfig ? 'Hide' : 'Edit repos'}
+                </button>
+                <button
+                  onClick={handleUpdateRepos}
+                  disabled={updating}
+                  className="flex items-center gap-1 text-xs px-2.5 py-1 rounded bg-(--color-accent) text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  {updating ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                  {updating ? 'Updating…' : 'Update from GitHub'}
+                </button>
+              </div>
+            </div>
+
+            {showRepoConfig && (
+              <div className="space-y-1.5 pt-1">
+                {(repos.length > 0 ? repos : DEFAULT_REPOS).map((repo, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <input
+                      className="flex-1 text-xs px-2 py-1 rounded border border-(--color-border) bg-(--color-background) font-mono"
+                      value={repo.url}
+                      onChange={e => {
+                        const updated = [...(repos.length > 0 ? repos : DEFAULT_REPOS)]
+                        updated[i] = { ...updated[i], url: e.target.value }
+                        saveRepos(updated)
+                      }}
+                    />
+                    <input
+                      className="w-28 text-xs px-2 py-1 rounded border border-(--color-border) bg-(--color-background)"
+                      placeholder="name"
+                      value={repo.name}
+                      onChange={e => {
+                        const updated = [...(repos.length > 0 ? repos : DEFAULT_REPOS)]
+                        updated[i] = { ...updated[i], name: e.target.value }
+                        saveRepos(updated)
+                      }}
+                    />
+                    <button
+                      onClick={() => saveRepos((repos.length > 0 ? repos : DEFAULT_REPOS).filter((_, j) => j !== i))}
+                      className="text-muted-foreground hover:text-red-500"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+                <button
+                  onClick={() => saveRepos([...(repos.length > 0 ? repos : DEFAULT_REPOS), { url: '', name: '' }])}
+                  className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-(--color-foreground)"
+                >
+                  <Plus className="w-3 h-3" /> Add repo
+                </button>
+              </div>
+            )}
+
+            {updateLogs.length > 0 && (
+              <div
+                ref={updateLogRef}
+                className="mt-1 max-h-32 overflow-auto bg-black/80 text-green-400 font-mono text-[10px] p-2 rounded whitespace-pre-wrap"
+              >
+                {updateLogs.join('')}
+              </div>
+            )}
+          </div>
 
           {/* Library path + Search */}
           <div className="flex items-center gap-2">
             <button
               onClick={handlePickLibraryFolder}
-              className="shrink-0 text-xs px-2.5 py-1.5 rounded border border-(--color-border) text-muted-foreground hover:text-(--color-foreground) transition-colors truncate max-w-[180px]"
+              className="shrink-0 text-xs px-2.5 py-1.5 rounded border border-(--color-border) text-muted-foreground hover:text-(--color-foreground) transition-colors truncate max-w-45"
               title={libraryPath || 'Select library folder'}
             >
               {libraryPath ? libraryPath.split('/').pop() : 'Select folder…'}
             </button>
+            {libraryPath && (
+              <button
+                onClick={() => loadLibrary(libraryPath)}
+                disabled={libraryLoading}
+                className="shrink-0 p-1.5 rounded border border-(--color-border) text-muted-foreground hover:text-(--color-foreground) transition-colors"
+                title="Reload library"
+              >
+                <RefreshCw className={cn('w-3 h-3', libraryLoading && 'animate-spin')} />
+              </button>
+            )}
             <div className="relative flex-1">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
               <input
@@ -388,6 +603,10 @@ export function SkillsPanel() {
               />
             </div>
           </div>
+
+          {libraryError && (
+            <p className="text-xs text-red-500 px-1">{libraryError}</p>
+          )}
 
           {libraryLoading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
@@ -424,6 +643,8 @@ export function SkillsPanel() {
                         skill={skill}
                         workspacePath={workspace.path}
                         onInstalled={() => load(workspace.path, activeAgent?.name ?? '')}
+                        alreadyInstalled={skills.some(s => s.id === skill.id)}
+                        agent={activeAgent}
                       />
                     ))}
                   </div>

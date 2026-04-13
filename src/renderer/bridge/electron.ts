@@ -385,9 +385,13 @@ export const bridge = {
     deleteCustom: (workspacePath: string, skillId: string) =>
       invoke<void>(IPC.SKILLS_DELETE_CUSTOM, { workspacePath, skillId }),
     browseLibrary: (libraryPath: string) =>
-      invoke<Array<{ id: string; name: string; description: string; domain: string; folderPath: string }>>(IPC.SKILLS_BROWSE_LIBRARY, { libraryPath }),
+      invoke<Array<{ id: string; name: string; description: string; domain: string; folderPath: string; content: string }>>(IPC.SKILLS_BROWSE_LIBRARY, { libraryPath }),
     installFromLibrary: (skillFolderPath: string, workspacePath: string) =>
       invoke<void>(IPC.SKILLS_INSTALL_FROM_LIBRARY, { skillFolderPath, workspacePath }),
+    getBundledPath: () =>
+      invoke<string>(IPC.SKILLS_GET_BUNDLED_PATH),
+    updateRepos: (repos: Array<{ url: string; name: string }>) =>
+      invoke<{ ok: boolean; skillsPath: string }>(IPC.SKILLS_UPDATE_REPOS, { repos }),
   },
 
   openclaw: {
@@ -431,6 +435,8 @@ export const bridge = {
       window.electron.on(IPC.TASK_STATUS, listener as (...args: unknown[]) => void),
     openclawLog: (listener: (msg: string) => void) =>
       window.electron.on(IPC.OPENCLAW_LOG, listener as (...args: unknown[]) => void),
+    skillsUpdateLog: (listener: (msg: string) => void) =>
+      window.electron.on('skills:updateLog', listener as (...args: unknown[]) => void),
     n8nInstallProgress: (listener: (msg: string) => void) =>
       window.electron.on('n8n:installProgress', listener as (...args: unknown[]) => void),
     chromaDbInstallProgress: (listener: (msg: string) => void) =>

@@ -132,6 +132,7 @@ export interface LibrarySkill {
   description: string
   domain: string
   folderPath: string
+  content: string
 }
 
 const DOMAIN_ICON: Record<string, string> = {
@@ -192,12 +193,15 @@ function walkForSkillMd(dir: string, domain: string, results: LibrarySkill[]): v
           }
           const name = meta.name || entry
           const id = slugify(entry)
+          // Strip frontmatter to get body content
+          const body = raw.replace(/^---\n[\s\S]*?\n---\n?/, '').trim()
           results.push({
             id,
             name,
             description: meta.description ?? '',
             domain,
             folderPath: fullPath,
+            content: body,
           })
         } else {
           // Recurse one more level (skills nested inside domain folders)
