@@ -35,6 +35,7 @@ export const IPC = {
 
   // PDF
   PDF_EXTRACT: 'pdf:extract',
+  PDF_EXTRACT_BUFFER: 'pdf:extract-buffer',
 
   // Config (API keys + settings)
   CONFIG_GET: 'config:get',

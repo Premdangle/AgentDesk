@@ -115,6 +115,28 @@ class RagClient {
       assistant_message: assistantMessage,
     })
   }
+  // ── File Context ──────────────────────────────────────────────────────────
+
+  async buildFileContext(file: File): Promise<{
+    name: string; ext: string; size_bytes: number; content_type: string;
+    summary: string; context_block: string; truncated: boolean
+  } | null> {
+    if (!this.baseUrl) return null
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const resp = await fetch(`${this.baseUrl}/api/v1/file/context`, {
+        method: 'POST',
+        body: form,
+        signal: AbortSignal.timeout(30_000),
+      })
+      if (!resp.ok) return null
+      return resp.json()
+    } catch {
+      return null
+    }
+  }
+
   // ── Compression ───────────────────────────────────────────────────────────
 
   async compressFile(filepath: string): Promise<{ success: boolean; message: string; savingsPct: number }> {

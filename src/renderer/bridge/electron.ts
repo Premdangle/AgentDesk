@@ -67,6 +67,8 @@ export const bridge = {
   pdf: {
     extract: (workspacePath: string, relPath: string) =>
       invoke<PdfResult>(IPC.PDF_EXTRACT, { workspacePath, relPath }),
+    extractBuffer: (buffer: ArrayBuffer) =>
+      invoke<PdfResult>(IPC.PDF_EXTRACT_BUFFER, { buffer }),
   },
 
   index: {

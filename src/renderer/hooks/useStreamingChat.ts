@@ -19,6 +19,7 @@ import type { ToolCallMessage } from '../services/toolCaller'
 import type { ProviderId } from '../types/provider'
 import type { AgentMessage, AgentConfig, ToolCallRecord } from '../types/agent'
 import type { SearchResult } from '../services/vectordb/types'
+import type { ImageContent } from '../providers/types'
 
 const MAX_TOOL_ROUNDS = 15
 
@@ -267,6 +268,7 @@ async function runStreamingChat(
   pinnedText: string = '',
   ragText: string = '',
   extendedThinking: boolean = false,
+  images?: ImageContent[],
 ) {
   const adapter = getAdapter(providerId)
   const rawHistory = useChatStore.getState().messages
@@ -301,8 +303,17 @@ async function runStreamingChat(
   let accumulated = ''
   let capturedUsage: { inputTokens: number; outputTokens: number } | undefined
 
+  // Attach images to the last user message for vision
+  const messagesWithImages = images && images.length > 0
+    ? budgeted.trimmedHistory.map((m, i) =>
+        i === budgeted.trimmedHistory.length - 1 && m.role === 'user'
+          ? { ...m, images }
+          : m
+      )
+    : budgeted.trimmedHistory
+
   for await (const chunk of adapter.streamChat({
-    messages: budgeted.trimmedHistory,
+    messages: messagesWithImages,
     model: agent.modelId,
     apiKey,
     systemPrompt: finalSystemPrompt,
@@ -578,7 +589,8 @@ export function useStreamingChat() {
     useTools = false,
     planMode = false,
     reasonMode = false,
-    localAgentMode = false
+    localAgentMode = false,
+    images?: ImageContent[]
   ) => {
     if (!workspace || !activeAgent) return
     const workspacePath = workspace.path
@@ -641,7 +653,7 @@ export function useStreamingChat() {
         const isProjectMode = localAgentMode && !!useLocalAgentStore.getState().projectName
         await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext, contextText, pinned.text, rag.text, isProjectMode, abortController)
       } else {
-        await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext, contextText, pinned.text, rag.text, reasonMode)
+        await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext, contextText, pinned.text, rag.text, reasonMode, images)
       }
       await persistAssistantMessage(workspacePath, agentName, assistantId)
 

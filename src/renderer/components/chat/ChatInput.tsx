@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect, type KeyboardEvent } from 'react'
 import {
   Send, Square, X, Database, ClipboardList, Wrench, Brain,
-  Search, Trash2, FileText, Pin, FolderOpen, Terminal, Bot, Zap, BookOpen, RefreshCw, Plus,
+  Search, Trash2, FileText, Pin, FolderOpen, Terminal, Bot, Zap, BookOpen, RefreshCw, Plus, Paperclip,
 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useChatStore } from '../../stores/chatStore'
@@ -12,6 +12,7 @@ import { useModeStore } from '../../stores/modeStore'
 import { useLocalAgentStore } from '../../stores/localAgentStore'
 import { useStreamingChat } from '../../hooks/useStreamingChat'
 import type { ChatMode } from '../../types/modes'
+import { ragClient } from '../../services/ragClient'
 
 // ── Slash command definitions ───────────────────────────────────────────────
 
@@ -58,6 +59,8 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
   const [selectedIdx, setSelectedIdx] = useState(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const commandListRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [attachedFiles, setAttachedFiles] = useState<{ name: string; content: string; isImage?: boolean; mimeType?: string }[]>([])
   const { isStreaming, stopStreaming } = useChatStore()
   const { pinnedFiles, unpinFile } = useFileStore()
   const { config: vdbConfig } = useVectorDbStore()
@@ -128,7 +131,8 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
 
   const handleSend = useCallback(async () => {
     const text = value.trim()
-    if (!text || isStreaming) return
+    if (!text && attachedFiles.length === 0) return
+    if (isStreaming) return
 
     // Check if it's a slash command match
     if (text.startsWith('/') && !text.includes(' ')) {
@@ -136,10 +140,31 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
       if (cmd) { executeCommand(cmd); return }
     }
 
+    // Separate images (vision) from text/doc attachments
+    const imageFiles = attachedFiles.filter((f) => f.isImage)
+    const textFiles = attachedFiles.filter((f) => !f.isImage)
+
+    // Append text/doc file contents to the message
+    let fullText = text
+    if (textFiles.length > 0) {
+      const fileBlocks = textFiles.map((f) =>
+        `\n\n<file name="${f.name}">\n${f.content}\n</file>`
+      ).join('')
+      fullText = text ? text + fileBlocks : `Here are the attached files:${fileBlocks}`
+    }
+
+    // Build image content blocks for vision-capable providers
+    const images = imageFiles.map((f) => ({
+      type: 'image' as const,
+      data: f.content,
+      mimeType: (f.mimeType ?? 'image/png') as 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp',
+    }))
+
     setValue('')
+    setAttachedFiles([])
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
-    await sendMessage(text, pinnedFiles, ragActive, mode === 'agent', mode === 'plan', mode === 'reason', mode === 'local-agent')
-  }, [value, isStreaming, sendMessage, pinnedFiles, ragActive, mode])
+    await sendMessage(fullText, pinnedFiles, ragActive, mode === 'agent', mode === 'plan', mode === 'reason', mode === 'local-agent', images.length > 0 ? images : undefined)
+  }, [value, attachedFiles, isStreaming, sendMessage, pinnedFiles, ragActive, mode])
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (showCommands && filteredCommands.length > 0) {
@@ -177,6 +202,74 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
     }
     if (e.key === 'Escape' && isStreaming) { stopStreaming(); return }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() }
+  }
+
+  function handleFileAttach(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? [])
+    files.forEach((file) => {
+      const name = file.name.toLowerCase()
+      const ext = name.split('.').pop() ?? ''
+
+      // ── Images → vision API (always client-side, no backend needed) ───
+      if (/^(png|jpg|jpeg|gif|webp)$/.test(ext)) {
+        const reader = new FileReader()
+        reader.onload = () => {
+          const dataUrl = reader.result as string
+          const base64 = dataUrl.split(',')[1]
+          const mimeType = dataUrl.split(';')[0].split(':')[1]
+          setAttachedFiles((prev) => [...prev, { name: file.name, content: base64, isImage: true, mimeType }])
+        }
+        reader.readAsDataURL(file)
+        return
+      }
+
+      // ── All other files → try backend for rich context, fallback client ─
+      if (ragClient.isConnected) {
+        ragClient.buildFileContext(file).then((ctx) => {
+          if (ctx) {
+            setAttachedFiles((prev) => [...prev, { name: file.name, content: ctx.context_block }])
+          } else {
+            attachFileFallback(file, ext)
+          }
+        }).catch(() => attachFileFallback(file, ext))
+      } else {
+        attachFileFallback(file, ext)
+      }
+    })
+    e.target.value = ''
+  }
+
+  function attachFileFallback(file: File, ext: string) {
+    // ── PDF → text extraction via IPC ────────────────────────────────────
+    if (ext === 'pdf') {
+      const reader = new FileReader()
+      reader.onload = async () => {
+        try {
+          const { bridge } = await import('../../bridge/electron')
+          const result = await bridge.pdf.extractBuffer(reader.result as ArrayBuffer)
+          setAttachedFiles((prev) => [...prev, { name: file.name, content: `[PDF — ${result.numPages} pages]\n\n${result.text}` }])
+        } catch {
+          setAttachedFiles((prev) => [...prev, { name: file.name, content: '[PDF — could not extract text]' }])
+        }
+      }
+      reader.readAsArrayBuffer(file)
+      return
+    }
+
+    // ── Plain text / code files ───────────────────────────────────────
+    const isText = /^(txt|md|mdx|csv|json|jsonl|yaml|yml|toml|xml|html|htm|css|scss|sass|less|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|cpp|cc|h|hpp|cs|php|sh|bash|zsh|fish|env|log|sql|graphql|gql|prisma|tf|tfvars|dockerfile|makefile|gitignore|lock|ini|conf|config|r|m|lua|dart|ex|exs|erl|clj|hs|ml|fs|fsx|vue|svelte|astro)$/.test(ext)
+    if (isText || file.type.startsWith('text/')) {
+      const reader = new FileReader()
+      reader.onload = () => setAttachedFiles((prev) => [...prev, { name: file.name, content: reader.result as string }])
+      reader.readAsText(file)
+      return
+    }
+
+    // ── Everything else → note file name + size ───────────────────────
+    setAttachedFiles((prev) => [...prev, {
+      name: file.name,
+      content: `[Binary file: ${file.name} (${(file.size / 1024).toFixed(1)} KB, type: ${file.type || 'unknown'})]`,
+    }])
   }
 
   function handleInput() {
@@ -219,13 +312,35 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
         </div>
       )}
 
-      {/* Pinned file chips */}
-      {pinnedFiles.length > 0 && (
+      {/* Hidden file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={handleFileAttach}
+        accept="*/*"
+      />
+
+      {/* Pinned file chips + attached file chips */}
+      {(pinnedFiles.length > 0 || attachedFiles.length > 0) && (
         <div className="flex flex-wrap gap-1 mb-2">
           {pinnedFiles.map((relPath) => (
             <span key={relPath} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--color-accent)] text-xs font-mono">
+              <Pin className="w-2.5 h-2.5" />
               {relPath.split('/').pop()}
               <button onClick={() => unpinFile(relPath)} className="hover:text-[var(--color-destructive)]">
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </span>
+          ))}
+          {attachedFiles.map((f, i) => (
+            <span key={i} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 text-xs font-mono border border-blue-500/30 max-w-[180px]">
+              {f.isImage
+                ? <img src={`data:${f.mimeType};base64,${f.content}`} className="w-4 h-4 rounded object-cover shrink-0" />
+                : <Paperclip className="w-2.5 h-2.5 shrink-0" />}
+              <span className="truncate">{f.name}</span>
+              <button onClick={() => setAttachedFiles((prev) => prev.filter((_, j) => j !== i))} className="hover:text-[var(--color-destructive)] shrink-0">
                 <X className="w-2.5 h-2.5" />
               </button>
             </span>
@@ -234,6 +349,13 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
       )}
 
       <div className="flex gap-2 items-end">
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          title="Attach files"
+          className="shrink-0 flex items-center justify-center w-9 h-9 rounded-xl border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-accent)] transition-colors"
+        >
+          <Paperclip className="w-4 h-4" />
+        </button>
         <textarea
           ref={textareaRef}
           value={value}
