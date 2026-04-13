@@ -9,6 +9,7 @@ import { InstructionsEditor } from '../project/InstructionsEditor'
 import { AdminDashboard } from '../admin/AdminDashboard'
 import { DataExplorer } from '../data/DataExplorer'
 import { SwarmPanel } from '../swarm/SwarmPanel'
+import { CodeGraphPanel } from '../codegraph/CodeGraphPanel'
 import { useFileWatcher } from '../../hooks/useFileWatcher'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useFileStore } from '../../stores/fileStore'
@@ -20,6 +21,7 @@ const PANEL_COMPONENTS: Record<string, React.FC> = {
   admin: AdminDashboard,
   data: DataExplorer,
   swarm: SwarmPanel,
+  codegraph: CodeGraphPanel,
 }
 
 export function AppLayout() {
@@ -30,7 +32,7 @@ export function AppLayout() {
   useFileWatcher(workspace?.path ?? null)
 
   const PanelComponent = activePanel ? PANEL_COMPONENTS[activePanel] : null
-  const isFullScreenPanel = activePanel === 'admin' || activePanel === 'data' || activePanel === 'swarm'
+  const isFullScreenPanel = activePanel === 'admin' || activePanel === 'data' || activePanel === 'swarm' || activePanel === 'codegraph'
 
   return (
     <div className="flex flex-col h-screen bg-[var(--color-background)]">

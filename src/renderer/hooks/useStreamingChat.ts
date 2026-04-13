@@ -228,6 +228,30 @@ async function resolveClaudeMemContext(workspacePath: string): Promise<string> {
   } catch { return '' }
 }
 
+/** Extract file path mentions from a user message (e.g. src/auth/login.ts) */
+function extractFilePaths(text: string): string[] {
+  const matches = text.match(/(?:^|\s)([\w./\-]+\.(?:ts|tsx|js|jsx|py|go|rs|java|cs|rb|kt|swift|php|c|cpp|h))/g)
+  if (!matches) return []
+  return [...new Set(matches.map((m) => m.trim()))]
+}
+
+async function resolveCodeGraphContext(workspacePath: string, userMessage: string): Promise<string> {
+  try {
+    const filePaths = extractFilePaths(userMessage)
+    if (!filePaths.length) return ''
+    const status = await bridge.codeGraph.status(workspacePath).catch(() => null)
+    if (!status?.graphBuilt) return ''
+    const impact = await bridge.codeGraph.blastRadius(workspacePath, filePaths).catch(() => null)
+    if (!impact || (!impact.changed_nodes.length && !impact.impacted_files.length)) return ''
+    const lines: string[] = []
+    if (impact.changed_nodes.length) lines.push(`Changed: ${impact.changed_nodes.map((n) => `${n.kind} ${n.name}`).join(', ')}`)
+    if (impact.impacted_files.length) lines.push(`Impacted files (${impact.impacted_files.length}): ${impact.impacted_files.slice(0, 8).join(', ')}`)
+    if (impact.test_gaps.length) lines.push(`Test gaps: ${impact.test_gaps.map((t) => t.name).slice(0, 4).join(', ')}`)
+    if (impact.risk_score) lines.push(`Risk: ${(impact.risk_score * 100).toFixed(0)}%`)
+    return `\n\n<code_graph_context>\n${lines.join('\n')}\n</code_graph_context>`
+  } catch { return '' }
+}
+
 async function resolveInstructions(workspacePath: string): Promise<string> {
   try {
     const content = await bridge.instructions.read(workspacePath)
@@ -669,7 +693,7 @@ export function useStreamingChat() {
     const { activeSystemId: designSystemId, getContent: getDesignContent } = useDesignSystemsStore.getState()
 
     // Build full context in parallel — each resolver catches its own errors
-    const [contextText, pinned, rag, memoryContext, instructionsText, skillsPrompt, designSystemContent, claudeMemContext] = await Promise.all([
+    const [contextText, pinned, rag, memoryContext, instructionsText, skillsPrompt, designSystemContent, claudeMemContext, codeGraphContext] = await Promise.all([
       resolveContext(workspacePath, agentName, content).catch(() => ''),
       resolvePinnedFiles(workspacePath, pinnedFiles).catch(() => ({ attachments: [] as AgentMessage['attachments'], text: '' })),
       useRag ? resolveRag(workspacePath, content, vectordb).catch(() => ({ text: '', results: [] as SearchResult[] })) : { text: '', results: [] as SearchResult[] },
@@ -678,6 +702,7 @@ export function useStreamingChat() {
       bridge.skills.buildPrompt(workspacePath, agentName).catch(() => ''),
       designSystemId ? getDesignContent(designSystemId).catch(() => null) : Promise.resolve(null),
       resolveClaudeMemContext(workspacePath).catch(() => ''),
+      resolveCodeGraphContext(workspacePath, content).catch(() => ''),
     ])
 
     const designBlock = designSystemContent
@@ -737,9 +762,9 @@ export function useStreamingChat() {
       if (useTools || isPlanExecution || localAgentMode) {
         // Agent mode OR plan execution: use tool calling
         const isProjectMode = localAgentMode && !!useLocalAgentStore.getState().projectName
-        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext + claudeMemContext, contextText, pinned.text, rag.text, isProjectMode, abortController)
+        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext + claudeMemContext + codeGraphContext, contextText, pinned.text, rag.text, isProjectMode, abortController)
       } else {
-        await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext + claudeMemContext, contextText, pinned.text, rag.text, reasonMode, images)
+        await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext + claudeMemContext + codeGraphContext, contextText, pinned.text, rag.text, reasonMode, images)
       }
       await persistAssistantMessage(workspacePath, agentName, assistantId)
 

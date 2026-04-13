@@ -217,6 +217,18 @@ export const IPC = {
   SKILLS_SAVE_CUSTOM: 'skills:saveCustom',
   SKILLS_DELETE_CUSTOM: 'skills:deleteCustom',
 
+  // Code Graph (code-review-graph)
+  CODE_GRAPH_STATUS: 'codeGraph:status',
+  CODE_GRAPH_BUILD: 'codeGraph:build',
+  CODE_GRAPH_UPDATE: 'codeGraph:update',
+  CODE_GRAPH_STATS: 'codeGraph:stats',
+  CODE_GRAPH_BLAST_RADIUS: 'codeGraph:blastRadius',
+  CODE_GRAPH_SEARCH: 'codeGraph:search',
+  CODE_GRAPH_VISUALIZE: 'codeGraph:visualize',
+  CODE_GRAPH_BUILD_PROGRESS: 'codeGraph:buildProgress',
+  CODE_GRAPH_INSTALL: 'codeGraph:install',
+  CODE_GRAPH_INSTALL_PROGRESS: 'codeGraph:installProgress',
+
   // Skills library (claude-skills)
   SKILLS_BROWSE_LIBRARY: 'skills:browseLibrary',
   SKILLS_INSTALL_FROM_LIBRARY: 'skills:installFromLibrary',

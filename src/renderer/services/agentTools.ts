@@ -219,6 +219,30 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       required: ['query'],
     },
   },
+  // ── Code Graph tools ──────────────────────────────────────────────────
+  {
+    name: 'analyze_code_impact',
+    description: 'Analyze which files and functions are impacted by changes to specific files. Returns blast radius, risk score, test gaps, and affected execution flows. Use before code review or refactoring.',
+    parameters: {
+      type: 'object',
+      properties: {
+        files: { type: 'array', items: { type: 'string' }, description: 'File paths to analyze (relative to workspace root)' },
+      },
+      required: ['files'],
+    },
+  },
+  {
+    name: 'search_code_graph',
+    description: 'Search the code knowledge graph for functions, classes, or types by name or concept. Returns matching nodes with file paths and line numbers. Requires the code graph to be built first.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Search query — function name, class name, or concept' },
+        limit: { type: 'number', description: 'Max results (default 10)' },
+      },
+      required: ['query'],
+    },
+  },
   // ── Workspace search (full-text, no external DB needed) ────────────────
   {
     name: 'search_workspace',
@@ -597,6 +621,31 @@ export async function executeTool(
           const body = r.narrative || (r.facts?.join('; ') ?? '')
           return `**${r.type}: ${r.title}** (${ago})\n${body}`
         }).join('\n\n')
+        return { id, content: formatted, isError: false }
+      }
+
+      // ── Code Graph tools ──────────────────────────────────────────────────
+
+      case 'analyze_code_impact': {
+        const files = args['files'] as string[]
+        if (!files?.length) return { id, content: 'Error: analyze_code_impact requires a "files" array', isError: true }
+        const result = await bridge.codeGraph.blastRadius(workspacePath, files).catch(() => null)
+        if (!result) return { id, content: 'Code graph not built for this workspace. Open the Code Graph panel in the sidebar and click "Build Graph" first.', isError: false }
+        const lines: string[] = [`Risk score: ${(result.risk_score * 100).toFixed(0)}%`]
+        if (result.changed_nodes.length) lines.push(`Changed: ${result.changed_nodes.map((n) => `${n.kind} ${n.name}`).join(', ')}`)
+        if (result.impacted_files.length) lines.push(`Impacted files (${result.impacted_files.length}): ${result.impacted_files.slice(0, 10).join(', ')}${result.impacted_files.length > 10 ? ` …+${result.impacted_files.length - 10}` : ''}`)
+        if (result.test_gaps.length) lines.push(`Test gaps: ${result.test_gaps.map((t) => t.name).slice(0, 5).join(', ')}`)
+        if (result.flows_affected.length) lines.push(`Affected flows: ${result.flows_affected.slice(0, 5).join(', ')}`)
+        return { id, content: lines.join('\n'), isError: false }
+      }
+
+      case 'search_code_graph': {
+        const query = args['query'] as string
+        if (!query) return { id, content: 'Error: search_code_graph requires a "query" argument', isError: true }
+        const limit = (args['limit'] as number) ?? 10
+        const results = await bridge.codeGraph.search(workspacePath, query, limit).catch(() => [])
+        if (!results.length) return { id, content: 'No matching nodes found in code graph.', isError: false }
+        const formatted = results.map((r) => `${r.kind} \`${r.name}\` — ${r.file}:${r.line ?? '?'}`).join('\n')
         return { id, content: formatted, isError: false }
       }
 
