@@ -39,6 +39,7 @@ Every file in the project, organized by module.
 - Tasks: `LIST`, `CREATE`, `GET`, `CANCEL`, `DELETE`
 - Schedules: `LIST`, `CREATE`, `UPDATE`, `DELETE`, `TOGGLE`
 - Triggers: `LIST`, `CREATE`, `UPDATE`, `DELETE`, `TOGGLE`
+- N8n: `N8N_CHECK_NODE`, `N8N_INSTALL`, `N8N_START`, `N8N_STOP`, `N8N_STATUS`, `N8N_GET_CONFIG`, `N8N_SAVE_CONFIG`, `N8N_TEST_CONNECTION`, `N8N_LIST_WORKFLOWS`, `N8N_EXECUTE_WORKFLOW`, `N8N_LIST_EXECUTIONS`
 - Push events: `FILE_CHANGED`, `INDEX_UPDATED`, `TASK_STATUS`, `TRIGGER_FIRED`, `SYNC_STATUS_CHANGED`, `SYNC_PRESENCE`, `SYNC_EVENT`
 
 ---
@@ -84,6 +85,7 @@ Every file in the project, organized by module.
 | `tasks.ipc.ts` | Background task queue management |
 | `schedules.ipc.ts` | Recurring scheduled tasks |
 | `triggers.ipc.ts` | File watcher trigger rules |
+| `n8n.ipc.ts` | n8n workflow automation: Node.js check, install, start/stop, config, workflow list, execute, executions |
 
 ### Services (`src/main/services/`)
 
@@ -115,6 +117,7 @@ Every file in the project, organized by module.
 | `customTools.service.ts` | User-defined tools in `.agentdesk/tools/{name}.json` with `terminal`/`http` executors and `{{ arg }}` substitution |
 | `integration.service.ts` | External service connections in `.agentdesk/integrations.json`; webhook firing on events |
 | `plugins.service.ts` | npm-compatible packages in `.agentdesk/plugins/{name}/` with `agentdesk-plugin.json` manifests |
+| `n8nBackend.service.ts` | n8n workflow automation: Node.js availability check (`which node` via zsh), npm global install into `userData/n8n-server/`, start/stop local server, REST API calls for workflows and executions; config in `.agentdesk/n8n-config.json` |
 
 ---
 
@@ -161,6 +164,7 @@ Every file in the project, organized by module.
 | `taskStore.ts` | `tasks[]`, task CRUD, status updates from push events |
 | `teamStore.ts` | `members[]`, `currentRole`, RBAC checks |
 | `usageStore.ts` | `summary`, per-provider and per-agent breakdowns |
+| `n8nStore.ts` | n8n server running state, mode (local/remote), workflow list, executions list |
 
 ### Providers (`src/renderer/providers/`)
 
@@ -178,7 +182,7 @@ Every file in the project, organized by module.
 
 | File | Purpose |
 |---|---|
-| `agentTools.ts` | 18 tool definitions + `executeTool()` dispatcher + `needsPermission()`; unknown names fall through to `bridge.customTools.execute()` |
+| `agentTools.ts` | 21 tool definitions + `executeTool()` dispatcher + `needsPermission()`; unknown names fall through to `bridge.customTools.execute()`; includes `list_n8n_workflows`, `trigger_n8n_workflow`, `get_n8n_executions` |
 | `toolCaller.ts` | Multi-provider tool calling (Anthropic/OpenAI/Gemini/Mistral/Groq format converters), `callWithTools()` |
 | `embeddings.ts` | OpenAI embeddings API, batch embedding, `chunkText()` (512-token overlapping chunks) |
 | `localEmbeddings.ts` | Cosine similarity search using locally stored embeddings |
@@ -266,9 +270,10 @@ Static JSON/TS data files: model catalogs, template lists, and other read-only d
 
 #### Settings (`components/settings/`)
 
-- `SettingsSheet.tsx` — tabbed: API Keys, RAG Engine, Ollama, Appearance
+- `SettingsSheet.tsx` — tabbed: API Keys, RAG Engine, Ollama, n8n, Appearance
 - `VectorDbSettings.tsx` — provider grid, connection config, test, sync, auto-retrieve toggle
 - `OllamaSettings.tsx` — install Ollama, pull/delete models from catalog, Coding Agents section (OpenClaw, Claude, Codex, OpenCode, Droid, Pi) with Node.js detection + install, model creation from training data
+- `N8nPanel.tsx` — mode selector (Run Locally / Connect to Server), install section with live install log, API key config, start/stop server, workflow list, executions list
 
 ---
 
@@ -286,7 +291,7 @@ Static JSON/TS data files: model catalogs, template lists, and other read-only d
 - [x] Five chat modes: Chat, Reason, Plan, Agent, Local Agent
 - [x] Reason mode: collapsible `<thinking>` blocks, native extended thinking on Claude
 - [x] Plan mode: step-by-step plans, saves plan.md, approve/skip/execute, "next"/"skip"/"stop" commands
-- [x] Agent mode: 18 built-in tools + custom tools, 15-round loop
+- [x] Agent mode: 21 built-in tools + custom tools, 15-round loop
 - [x] Local Agent mode: Ollama models via REST, one-time permission dialog, model dropdown in header
 - [x] Multi-provider tool calling (Anthropic, OpenAI, Gemini, Mistral, Groq)
 - [x] Permission dialog for terminal + delete
@@ -305,7 +310,7 @@ Static JSON/TS data files: model catalogs, template lists, and other read-only d
 - [x] Deep scraping (crawl all same-domain pages)
 - [x] Project instructions (`.agentdesk/instructions.md`) injected into every conversation
 - [x] Persistent per-agent memory (facts, summaries, preferences, instructions)
-- [x] Memory panel (brain icon): view, add, delete entries
+- [x] Memory panel (brain icon): view, add, delete entries; "Clear All Memory" shows when entries exist OR a conversation summary exists
 - [x] `remember` and `recall` agent tools for AI self-managed memory
 - [x] Rolling conversation summary updated after each exchange
 - [x] Context budget system: model-aware token allocation across all context sources
@@ -329,7 +334,14 @@ Static JSON/TS data files: model catalogs, template lists, and other read-only d
 - [x] Custom Ollama model creation from project training data (Modelfile with baked knowledge)
 - [x] New Project Wizard (`/new`): 6 templates, optional features, auto-build, fix cycle
 - [x] Project Progress Panel: real-time file creation chips, build status, fix counter
-- [x] Slash commands: /chat, /reason, /plan, /agent, /local, /next, /skip, /search, /find, /read, /write, /run, /remember, /recall, /clear, /sync, /new
+- [x] Slash commands: /chat, /reason, /plan, /agent, /local, /next, /skip, /search, /find, /read, /write, /run, /remember, /recall, /clear, /sync, /new, /design
+- [x] n8n workflow automation: "Run Locally" mode (auto-installs via npm into userData/n8n-server/) + "Connect to Server" mode (remote URL + API key)
+- [x] n8n sidebar toggle to start/stop local server (same pattern as RAG engine)
+- [x] n8n Settings tab (N8nPanel.tsx): mode selector, live install log, API key, start/stop, workflow list, executions list
+- [x] n8n Node.js availability check before install (uses `which node` via zsh to find nvm/brew installs)
+- [x] 3 n8n agent tools: `list_n8n_workflows`, `trigger_n8n_workflow`, `get_n8n_executions`
+- [x] n8n config stored per-workspace at `.agentdesk/n8n-config.json`
+- [x] Design system support: 58 DESIGN.md files injected as `<design_system>` context, `/design` slash command, Palette toolbar button, active system selector in sidebar
 - [x] Vector DB connections (Chroma, Pinecone, Qdrant, Weaviate)
 - [x] RAG: auto-active when connected, embeds + retrieves top-K context
 - [x] Per-workspace security policies: extension lists, prohibited commands, max timeout

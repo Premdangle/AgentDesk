@@ -48,7 +48,8 @@ AgentDesk/
 │   │   │   ├── memory.ipc.ts        # per-agent memory
 │   │   │   ├── tasks.ipc.ts         # background task queue
 │   │   │   ├── schedules.ipc.ts     # recurring scheduled tasks
-│   │   │   └── triggers.ipc.ts      # file watcher trigger rules
+│   │   │   ├── triggers.ipc.ts      # file watcher trigger rules
+│   │   │   └── n8n.ipc.ts           # n8n workflow automation
 │   │   └── services/
 │   │       ├── workspace.service.ts  # init, config, recent, global context
 │   │       ├── agent.service.ts      # CRUD, history, per-agent context
@@ -75,7 +76,8 @@ AgentDesk/
 │   │       ├── usage.service.ts      # token/cost tracking
 │   │       ├── customTools.service.ts # .agentdesk/tools/ executor
 │   │       ├── integration.service.ts # .agentdesk/integrations.json
-│   │       └── plugins.service.ts    # .agentdesk/plugins/ manifest loader
+│   │       ├── plugins.service.ts    # .agentdesk/plugins/ manifest loader
+│   │       └── n8nBackend.service.ts # n8n install/start/stop + workflow/execution API
 │   │
 │   └── renderer/                    ── REACT RENDERER ──
 │       ├── index.html / main.tsx / App.tsx / index.css
@@ -83,7 +85,7 @@ AgentDesk/
 │       │   └── electron.ts           # Typed IPC wrapper (all domains)
 │       ├── providers/                # 5 AI streaming adapters
 │       ├── services/
-│       │   ├── agentTools.ts         # 18 tool definitions + executor
+│       │   ├── agentTools.ts         # 21 tool definitions + executor (incl. 3 n8n tools)
 │       │   ├── toolCaller.ts         # multi-provider tool calling
 │       │   ├── embeddings.ts         # OpenAI embeddings + chunking
 │       │   ├── localEmbeddings.ts    # cosine similarity, local storage
@@ -102,12 +104,13 @@ AgentDesk/
 │       ├── types/
 │       │   ├── workspace.ts / agent.ts / files.ts / provider.ts
 │       │   └── modes.ts              # ChatMode (chat/reason/plan/agent/local), Plan, PlanStep
-│       ├── stores/                   # 12 Zustand stores
+│       ├── stores/                   # 13 Zustand stores
 │       │   ├── workspaceStore.ts / agentStore.ts / chatStore.ts
 │       │   ├── fileStore.ts / settingsStore.ts / vectordbStore.ts
 │       │   ├── permissionStore.ts / modeStore.ts
 │       │   ├── localAgentStore.ts    # Ollama models + session permission
 │       │   ├── taskStore.ts / teamStore.ts / usageStore.ts
+│       │   ├── n8nStore.ts           # n8n server state, workflows, executions
 │       ├── hooks/
 │       │   ├── useStreamingChat.ts   # core chat, all 5 modes, tool loop
 │       │   ├── useWorkspace.ts
@@ -140,9 +143,10 @@ AgentDesk/
 │           ├── workspace/
 │           │   └── WorkspaceWelcome.tsx  # open + create + recent mgmt
 │           └── settings/
-│               ├── SettingsSheet.tsx     # tabbed: Keys, RAG Engine, Ollama, Appearance
+│               ├── SettingsSheet.tsx     # tabbed: Keys, RAG Engine, Ollama, n8n, Appearance
 │               ├── VectorDbSettings.tsx
-│               └── OllamaSettings.tsx    # install, catalog, coding agents, custom models
+│               ├── OllamaSettings.tsx    # install, catalog, coding agents, custom models
+│               └── N8nPanel.tsx          # n8n mode selector, install log, start/stop, workflows, executions
 │
 ├── out/                             # Build output
 └── dist/                            # Packaged .dmg + .zip
@@ -220,6 +224,7 @@ Every message (all modes) gets context injected via `applyBudget()`:
 4. Agent context files     (.agentdesk/agents/{name}-context/*)
 5. Pinned files            (from file browser)
 6. RAG retrieved chunks    (if backend running + connected)
+7. Design system           (active DESIGN.md file, /design command) → <design_system>
 
 All resolved in parallel via Promise.all().
 Token budget applied per model's context window via contextBudget.ts.
@@ -285,6 +290,28 @@ Task created (manual / scheduled / trigger)
        └── Substitutes {{ filePath }} / {{ eventType }} → fires TRIGGER_FIRED
 ```
 
+## Data Flow: n8n Workflow Automation
+
+```text
+Settings → n8n tab → choose mode:
+  │
+  ├── [Run Locally]
+  │    ├── N8N_CHECK_NODE → which node (via zsh) → reports Node.js version or missing
+  │    ├── N8N_INSTALL → npm install -g n8n into userData/n8n-server/ (streams live log)
+  │    ├── N8N_START → spawns n8n process, waits for port ready
+  │    └── N8N_STOP → kills local n8n process
+  │         └── Sidebar toggle mirrors start/stop (same as RAG engine)
+  │
+  └── [Connect to Server]
+       └── N8N_SAVE_CONFIG → saves URL + API key to .agentdesk/n8n-config.json
+            └── N8N_TEST_CONNECTION → verifies credentials against remote n8n
+
+Agent mode tool calls:
+  list_n8n_workflows   → GET  /api/v1/workflows
+  trigger_n8n_workflow → POST /api/v1/workflows/{id}/execute (or webhook)
+  get_n8n_executions   → GET  /api/v1/executions
+```
+
 ## Encryption Flow (API Keys)
 
 ```text
@@ -333,8 +360,9 @@ my-project/
 │   │   └── {date}.json              # Daily token/cost tracking
 │   ├── tools/
 │   │   └── {name}.json              # User-defined custom tools
-│   └── plugins/
-│       └── {name}/                  # Installed plugins with agentdesk-plugin.json
+│   ├── plugins/
+│   │   └── {name}/                  # Installed plugins with agentdesk-plugin.json
+│   └── n8n-config.json              # n8n mode, server URL, API key (per-workspace)
 ├── src/ ...
 └── README.md
 ```

@@ -2,7 +2,7 @@
 
 When **Agent Mode** is active, the AI can use workspace tools. All tool calls are displayed inline in the chat with expandable args/results. Unknown tool names fall through to `bridge.customTools.execute()`, which looks up user-defined tools in `.agentdesk/tools/{name}.json`.
 
-## Available Tools (18 built-in)
+## Available Tools (21 built-in)
 
 ### read_file
 
@@ -204,6 +204,41 @@ Search log files in the workspace by regex pattern.
 | Parameters | `pattern` (string, required — regex), `path` (string, optional — glob, defaults to `**/*.log`) |
 | Returns | Matching lines with file path and line number |
 | Implementation | `bridge.search.regex()` → `search.service.ts` regex mode |
+
+### list_n8n_workflows
+
+List all workflows defined in the connected n8n instance.
+
+| Property | Value |
+| --- |--- |
+| Permission | Auto-approved |
+| Parameters | None |
+| Returns | Array of workflow objects with id, name, active status |
+| Implementation | `bridge.n8n.listWorkflows()` → `n8nBackend.service.ts` calls n8n REST API |
+| Requirement | n8n must be running (local or remote) and configured in Settings → n8n |
+
+### trigger_n8n_workflow
+
+Trigger execution of a specific n8n workflow by ID.
+
+| Property | Value |
+| --- |--- |
+| Permission | Auto-approved |
+| Parameters | `workflowId` (string, required), `data` (object, optional — payload passed to the workflow) |
+| Returns | Execution ID and status |
+| Implementation | `bridge.n8n.executeWorkflow()` → `n8nBackend.service.ts` POST to n8n webhook/API |
+| Requirement | n8n must be running and the workflow must be active |
+
+### get_n8n_executions
+
+Retrieve recent execution history for n8n workflows.
+
+| Property | Value |
+| --- |--- |
+| Permission | Auto-approved |
+| Parameters | `workflowId` (string, optional — filter by workflow; omit for all), `limit` (number, optional — default 20) |
+| Returns | List of executions with id, workflowId, status, startedAt, finishedAt |
+| Implementation | `bridge.n8n.listExecutions()` → `n8nBackend.service.ts` calls n8n executions API |
 
 ---
 
