@@ -21,6 +21,7 @@ import { registerCollaborationIpc } from './collaboration.ipc'
 import { registerTrainingIpc } from './training.ipc'
 import { registerSkillsIpc } from './skills.ipc'
 import { registerDesignSystemsIpc } from './designSystems.ipc'
+import { registerN8nIpc } from './n8n.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -45,4 +46,5 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerTrainingIpc()
   registerSkillsIpc()
   registerDesignSystemsIpc()
+  registerN8nIpc()
 }

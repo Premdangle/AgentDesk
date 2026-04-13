@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react'
-import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X, Palette } from 'lucide-react'
+import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X, Palette, Workflow } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '../ui/dialog'
 
 interface FeatureInfoData {
@@ -94,6 +94,7 @@ import { useRagStore } from '../../stores/ragStore'
 import { useWorkspace } from '../../hooks/useWorkspace'
 import { useModeStore } from '../../stores/modeStore'
 import { useDesignSystemsStore } from '../../stores/designSystemsStore'
+import { useN8nStore } from '../../stores/n8nStore'
 import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
 
@@ -121,6 +122,9 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   const { systems: designSystems, activeSystemId, setActive: setActiveDesign, load: loadDesignSystems } = useDesignSystemsStore()
   const [showDesignSelector, setShowDesignSelector] = useState(false)
   const activeDesignName = designSystems.find((s) => s.id === activeSystemId)?.name
+  const { isReady: n8nReady, isStarting: n8nStarting, config: n8nConfig, loadStatus: loadN8nStatus, start: startN8n, stop: stopN8n } = useN8nStore()
+
+  useEffect(() => { loadN8nStatus() }, [loadN8nStatus])
 
   // Load design systems on mount
   useEffect(() => { loadDesignSystems() }, [loadDesignSystems])
@@ -138,6 +142,11 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
       }).catch(() => {})
     }
   }, [workspace, loadRagConfig, setTokenSaver])
+
+  async function handleN8nToggle() {
+    if (n8nReady) await stopN8n()
+    else if (workspace) await startN8n(workspace.path)
+  }
 
   async function handleTrainingToggle() {
     if (!workspace) return
@@ -394,6 +403,51 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
           </button>
         </SidebarInfoSection>
         {tokenSaverEnabled && <p className="text-[10px] text-amber-500 mt-1 ml-5">Context compressed — {tokenSaverLevel} mode</p>}
+      </div>
+
+      {/* n8n Automation toggle */}
+      <div className="px-3 py-1.5 border-t border-(--color-border)">
+        <SidebarInfoSection data={{
+          title: 'n8n Automation',
+          summary: 'Start a local n8n workflow automation server. Agents can trigger workflows across 400+ integrations — Slack, email, GitHub, Airtable, and more — directly from chat.',
+          useCases: [
+            'Send a Slack message when a background task completes',
+            'Create a GitHub issue from agent output',
+            'Trigger email sequences from conversation results',
+            'Chain AI + external services in visual workflows',
+          ],
+          howItWorks: 'Starts the n8n server from your local clone. Once running, agents can use list_n8n_workflows, trigger_n8n_workflow, and get_n8n_executions tools to orchestrate automations. Configure the repo path and API key in Settings → n8n.',
+          tips: [
+            'First start takes 20–40s while n8n initializes.',
+            'Set up your API key in n8n UI → Settings → n8n API after first launch.',
+            'Data is stored in app userData — persists across restarts.',
+          ],
+        }}>
+          <Workflow className={cn('w-3.5 h-3.5 shrink-0', n8nReady ? 'text-orange-500' : n8nStarting ? 'text-blue-500' : 'text-muted-foreground')} />
+          <span className="text-xs flex-1 truncate">{n8nStarting ? 'Starting…' : 'n8n'}</span>
+          {n8nStarting && <Loader2 className="w-3 h-3 text-blue-500 animate-spin shrink-0" />}
+          <button
+            onClick={handleN8nToggle}
+            disabled={n8nStarting}
+            className={cn(
+              'relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
+              n8nReady ? 'bg-orange-500' : 'bg-(--color-muted)',
+              n8nStarting && 'opacity-50 cursor-wait'
+            )}
+          >
+            <span className={cn('pointer-events-none inline-block h-3 w-3 rounded-full bg-white shadow transform transition-transform', n8nReady ? 'translate-x-3' : 'translate-x-0')} />
+          </button>
+        </SidebarInfoSection>
+        {n8nStarting && <p className="text-[10px] text-blue-500 mt-1 ml-5">{n8nConfig?.mode === 'remote' ? 'Connecting…' : 'Starting n8n…'}</p>}
+        {n8nReady && (
+          <p className="text-[10px] text-orange-500 mt-1 ml-5">
+            {n8nConfig?.mode === 'remote' ? `Connected · ${n8nConfig.remoteUrl?.replace('https://', '').replace('http://', '')}` : 'Running ·'}{' '}
+            <button
+              onClick={() => { const { shell } = require('electron'); shell.openExternal(n8nConfig?.mode === 'remote' ? (n8nConfig.remoteUrl ?? 'http://localhost:5678') : 'http://localhost:5678') }}
+              className="underline hover:no-underline"
+            >Open UI ↗</button>
+          </p>
+        )}
       </div>
 
       {/* Design System toggle */}

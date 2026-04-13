@@ -208,6 +208,19 @@ export const IPC = {
   SKILLS_BUILD_PROMPT: 'skills:buildPrompt',
   SKILLS_SAVE_CUSTOM: 'skills:saveCustom',
   SKILLS_DELETE_CUSTOM: 'skills:deleteCustom',
+
+  // n8n local server
+  N8N_CHECK_NODE: 'n8n:checkNode',
+  N8N_INSTALL: 'n8n:install',
+  N8N_START: 'n8n:start',
+  N8N_STOP: 'n8n:stop',
+  N8N_STATUS: 'n8n:status',
+  N8N_GET_CONFIG: 'n8n:getConfig',
+  N8N_SAVE_CONFIG: 'n8n:saveConfig',
+  N8N_TEST_CONNECTION: 'n8n:testConnection',
+  N8N_LIST_WORKFLOWS: 'n8n:listWorkflows',
+  N8N_EXECUTE_WORKFLOW: 'n8n:executeWorkflow',
+  N8N_LIST_EXECUTIONS: 'n8n:listExecutions',
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]

@@ -187,7 +187,7 @@ export function MemoryPanel({ open, onClose }: Props) {
         </div>
 
         {/* Footer */}
-        {entries.length > 0 && (
+        {(entries.length > 0 || !!summary) && (
           <div className="px-4 py-2 border-t border-[var(--color-border)] flex justify-end">
             <Button size="sm" variant="ghost" onClick={handleClear} className="text-[10px] text-red-400 hover:text-red-500 h-6 px-2">
               Clear All Memory

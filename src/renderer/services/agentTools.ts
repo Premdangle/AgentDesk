@@ -316,6 +316,39 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       required: [],
     },
   },
+  // ── n8n automation tools ──────────────────────────────────────────────────
+  {
+    name: 'list_n8n_workflows',
+    description: 'List all workflows in the connected n8n instance. Returns name, ID, and active status. Requires n8n to be running (sidebar toggle).',
+    parameters: {
+      type: 'object',
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    name: 'trigger_n8n_workflow',
+    description: 'Execute an n8n workflow by its ID. Returns an executionId. Use get_n8n_executions to check the result.',
+    parameters: {
+      type: 'object',
+      properties: {
+        workflow_id: { type: 'string', description: 'The workflow ID from list_n8n_workflows.' },
+        data: { type: 'object', description: 'Optional JSON input data to pass to the workflow.' },
+      },
+      required: ['workflow_id'],
+    },
+  },
+  {
+    name: 'get_n8n_executions',
+    description: 'Get recent executions for n8n workflows. Shows status (success/error/running) and timestamps.',
+    parameters: {
+      type: 'object',
+      properties: {
+        workflow_id: { type: 'string', description: 'Optional — filter by a specific workflow ID.' },
+      },
+      required: [],
+    },
+  },
 ]
 
 export function needsPermission(toolName: string): boolean {
@@ -705,6 +738,44 @@ export async function executeTool(
         if (!result.success) return { id, content: `Error: ${result.error}`, isError: true }
         const list = result.worktrees?.map((w) => `  ${w.path} → ${w.branch} (${w.status})`).join('\n') ?? ''
         return { id, content: list ? `Active worktrees:\n${list}` : 'No worktrees found.', isError: false }
+      }
+
+      case 'list_n8n_workflows': {
+        const { useN8nStore } = await import('../stores/n8nStore')
+        const { config, isReady } = useN8nStore.getState()
+        if (!isReady) return { id, content: 'n8n is not connected. Toggle it on in the sidebar first.', isError: true }
+        if (!config?.apiKey) return { id, content: 'n8n API key not configured. Open Settings → n8n.', isError: true }
+        const workflows = await bridge.n8n.listWorkflows(config.apiKey, config.remoteUrl)
+        if (!workflows.length) return { id, content: 'No workflows found in n8n.', isError: false }
+        const rows = workflows.map((w) => `  ${w.id}  ${w.active ? '●' : '○'}  ${w.name}`).join('\n')
+        return { id, content: `n8n Workflows:\n  ID            Active  Name\n${rows}`, isError: false }
+      }
+
+      case 'trigger_n8n_workflow': {
+        const workflowId = args['workflow_id'] as string
+        if (!workflowId) return { id, content: 'Error: trigger_n8n_workflow requires "workflow_id"', isError: true }
+        const { useN8nStore } = await import('../stores/n8nStore')
+        const { config, isReady } = useN8nStore.getState()
+        if (!isReady) return { id, content: 'n8n is not connected. Toggle it on in the sidebar first.', isError: true }
+        if (!config?.apiKey) return { id, content: 'n8n API key not configured. Open Settings → n8n.', isError: true }
+        const inputData = args['data'] as Record<string, unknown> | undefined
+        const result = await bridge.n8n.executeWorkflow(config.apiKey, workflowId, inputData, config.remoteUrl)
+        return { id, content: `Workflow triggered. Execution ID: ${result.executionId}. Use get_n8n_executions to check status.`, isError: false }
+      }
+
+      case 'get_n8n_executions': {
+        const { useN8nStore } = await import('../stores/n8nStore')
+        const { config, isReady } = useN8nStore.getState()
+        if (!isReady) return { id, content: 'n8n is not connected. Toggle it on in the sidebar first.', isError: true }
+        if (!config?.apiKey) return { id, content: 'n8n API key not configured. Open Settings → n8n.', isError: true }
+        const filterWorkflowId = args['workflow_id'] as string | undefined
+        const executions = await bridge.n8n.listExecutions(config.apiKey, filterWorkflowId, config.remoteUrl)
+        if (!executions.length) return { id, content: 'No executions found.', isError: false }
+        const rows = executions.map((e) => {
+          const ago = Math.round((Date.now() - new Date(e.startedAt).getTime()) / 60000)
+          return `  ${e.id}  ${e.status.padEnd(8)}  ${ago}m ago  workflow:${e.workflowId}`
+        }).join('\n')
+        return { id, content: `Recent n8n Executions:\n  ID            Status    Started    Workflow\n${rows}`, isError: false }
       }
 
       default: {

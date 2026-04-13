@@ -370,9 +370,36 @@ export const bridge = {
       invoke<void>(IPC.SKILLS_DELETE_CUSTOM, { workspacePath, skillId }),
   },
 
+  n8n: {
+    checkNode: () =>
+      invoke<{ found: boolean; version?: string; path?: string }>(IPC.N8N_CHECK_NODE),
+    install: () =>
+      invoke<boolean>(IPC.N8N_INSTALL),
+    start: (apiKey: string) =>
+      invoke<number>(IPC.N8N_START, { apiKey }),
+    stop: () =>
+      invoke<void>(IPC.N8N_STOP),
+    status: () =>
+      invoke<{ running: boolean; port: number | null; installed: boolean }>(IPC.N8N_STATUS),
+    getConfig: (workspacePath: string) =>
+      invoke<{ mode: 'local' | 'remote'; apiKey: string; remoteUrl?: string } | null>(IPC.N8N_GET_CONFIG, { workspacePath }),
+    saveConfig: (workspacePath: string, config: { mode: 'local' | 'remote'; apiKey: string; remoteUrl?: string }) =>
+      invoke<void>(IPC.N8N_SAVE_CONFIG, { workspacePath, config }),
+    testConnection: (apiKey: string, remoteUrl?: string) =>
+      invoke<{ ok: boolean; error?: string }>(IPC.N8N_TEST_CONNECTION, { apiKey, remoteUrl }),
+    listWorkflows: (apiKey: string, remoteUrl?: string) =>
+      invoke<Array<{ id: string; name: string; active: boolean; createdAt: string; updatedAt: string }>>(IPC.N8N_LIST_WORKFLOWS, { apiKey, remoteUrl }),
+    executeWorkflow: (apiKey: string, workflowId: string, data?: Record<string, unknown>, remoteUrl?: string) =>
+      invoke<{ executionId: string }>(IPC.N8N_EXECUTE_WORKFLOW, { apiKey, workflowId, data, remoteUrl }),
+    listExecutions: (apiKey: string, workflowId?: string, remoteUrl?: string) =>
+      invoke<Array<{ id: string; workflowId: string; status: string; startedAt: string; stoppedAt?: string }>>(IPC.N8N_LIST_EXECUTIONS, { apiKey, workflowId, remoteUrl }),
+  },
+
   on: {
     taskStatus: (listener: (payload: { id: string; status: string; result?: string; error?: string }) => void) =>
       window.electron.on(IPC.TASK_STATUS, listener as (...args: unknown[]) => void),
+    n8nInstallProgress: (listener: (msg: string) => void) =>
+      window.electron.on('n8n:installProgress', listener as (...args: unknown[]) => void),
     triggerFired: (listener: (payload: { triggerId: string; triggerName: string; agentName: string; prompt: string; relPath: string; eventType: string }) => void) =>
       window.electron.on(IPC.TRIGGER_FIRED, listener as (...args: unknown[]) => void),
     syncStatusChanged: (listener: (payload: { status: string }) => void) =>
