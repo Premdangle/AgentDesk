@@ -1,23 +1,84 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
 import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X } from 'lucide-react'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '../ui/dialog'
 
-function InfoTip({ text }: { text: string }) {
-  const [show, setShow] = useState(false)
+interface FeatureInfoData {
+  title: string
+  summary: string
+  useCases: string[]
+  howItWorks: string
+  tips?: string[]
+}
+
+function InfoDialog({ data, open, onOpenChange }: { data: FeatureInfoData; open: boolean; onOpenChange: (v: boolean) => void }) {
   return (
-    <span className="relative inline-flex">
-      <button
-        onMouseEnter={() => setShow(true)}
-        onMouseLeave={() => setShow(false)}
-        className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] transition-colors"
-      >
-        <Info className="w-3 h-3" />
-      </button>
-      {show && (
-        <span className="absolute bottom-5 left-1/2 -translate-x-1/2 z-50 w-52 rounded-lg bg-[var(--color-popover)] border border-[var(--color-border)] shadow-lg px-2.5 py-1.5 text-[10px] text-[var(--color-foreground)] leading-snug pointer-events-none">
-          {text}
-        </span>
-      )}
-    </span>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <Info className="w-4 h-4 text-(--color-primary) shrink-0" />
+            {data.title}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 text-sm">
+          <p className="text-muted-foreground leading-relaxed">{data.summary}</p>
+
+          <div>
+            <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">Use Cases</p>
+            <ul className="space-y-1.5">
+              {data.useCases.map((uc, i) => (
+                <li key={i} className="flex items-start gap-2 text-(--color-foreground)">
+                  <span className="w-1.5 h-1.5 rounded-full bg-(--color-primary) shrink-0 mt-1.5" />
+                  {uc}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-lg bg-(--color-muted)/40 px-3 py-2.5">
+            <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">How It Works</p>
+            <p className="text-muted-foreground leading-relaxed text-xs">{data.howItWorks}</p>
+          </div>
+
+          {data.tips && data.tips.length > 0 && (
+            <div>
+              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">Tips</p>
+              <ul className="space-y-1.5">
+                {data.tips.map((tip, i) => (
+                  <li key={i} className="flex items-start gap-2 text-muted-foreground text-xs">
+                    <span className="shrink-0 mt-0.5">→</span>
+                    {tip}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+        <DialogClose className="absolute right-4 top-4 rounded-sm opacity-70 hover:opacity-100 transition-opacity">
+          <X className="w-4 h-4" />
+        </DialogClose>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Wraps a sidebar toggle row — ⓘ button opens an info dialog. */
+function SidebarInfoSection({ data, children }: { data: FeatureInfoData; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-1 min-w-0">{children}</div>
+        <button
+          onClick={(e) => { e.stopPropagation(); setOpen(true) }}
+          className="shrink-0 text-muted-foreground hover:text-(--color-foreground) transition-colors"
+          title="More info"
+        >
+          <Info className="w-3 h-3" />
+        </button>
+      </div>
+      <InfoDialog data={data} open={open} onOpenChange={setOpen} />
+    </>
   )
 }
 import { Button } from '../ui/button'
@@ -127,12 +188,12 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   }
 
   return (
-    <div className="w-52 shrink-0 flex flex-col border-r border-[var(--color-border)] bg-[var(--color-card)]">
+    <div className="w-52 shrink-0 flex flex-col border-r border-(--color-border) bg-(--color-card)">
       {/* Workspace name */}
-      <div className="px-3 py-3 border-b border-[var(--color-border)] flex items-center gap-1">
+      <div className="px-3 py-3 border-b border-(--color-border) flex items-center gap-1">
         <button
           onClick={() => openWorkspace()}
-          className="flex items-center gap-2 text-xs text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] transition-colors flex-1 min-w-0"
+          className="flex items-center gap-2 text-xs text-muted-foreground hover:text-(--color-foreground) transition-colors flex-1 min-w-0"
         >
           <FolderOpen className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">{workspace?.name ?? 'No workspace'}</span>
@@ -141,7 +202,7 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
           <button
             onClick={closeWorkspace}
             title="Close workspace"
-            className="shrink-0 p-0.5 rounded hover:bg-[var(--color-accent)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] transition-colors"
+            className="shrink-0 p-0.5 rounded hover:bg-(--color-accent) text-muted-foreground hover:text-(--color-foreground) transition-colors"
           >
             <X className="w-3 h-3" />
           </button>
@@ -151,15 +212,15 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
       {/* Scrollable content: Agents + Files */}
       <div className="flex-1 overflow-y-auto">
         {/* Agents section */}
-        <div className="border-b border-[var(--color-border)]">
-          <button onClick={() => setAgentsExpanded((v) => !v)} className="flex items-center gap-1 w-full px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
+        <div className="border-b border-(--color-border)">
+          <button onClick={() => setAgentsExpanded((v) => !v)} className="flex items-center gap-1 w-full px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-(--color-foreground)">
             {agentsExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
             Agents ({agents.length})
           </button>
           {agentsExpanded && (
             <div className="px-2 pb-2 space-y-0.5">
               {agents.length === 0 ? (
-                <p className="text-xs text-[var(--color-muted-foreground)] px-2 py-2 text-center">No agents yet</p>
+                <p className="text-xs text-muted-foreground px-2 py-2 text-center">No agents yet</p>
               ) : (
                 agents.map((agent) => (
                   <AgentItem
@@ -178,17 +239,17 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
         {/* Files section */}
         <div>
           <div className="flex items-center w-full px-3 py-1.5">
-            <button onClick={() => setFilesExpanded((v) => !v)} className="flex items-center gap-1 flex-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
+            <button onClick={() => setFilesExpanded((v) => !v)} className="flex items-center gap-1 flex-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-(--color-foreground)">
               {filesExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
               Files
             </button>
             {filesExpanded && (
               <div className="flex items-center gap-0.5">
-                <button title="New file" className="p-0.5 rounded hover:bg-[var(--color-accent)]" onClick={() => startFileCreate('file')}>
-                  <FilePlus className="w-3 h-3 text-[var(--color-muted-foreground)]" />
+                <button title="New file" className="p-0.5 rounded hover:bg-(--color-accent)" onClick={() => startFileCreate('file')}>
+                  <FilePlus className="w-3 h-3 text-muted-foreground" />
                 </button>
-                <button title="New folder" className="p-0.5 rounded hover:bg-[var(--color-accent)]" onClick={() => startFileCreate('folder')}>
-                  <FolderPlus className="w-3 h-3 text-[var(--color-muted-foreground)]" />
+                <button title="New folder" className="p-0.5 rounded hover:bg-(--color-accent)" onClick={() => startFileCreate('folder')}>
+                  <FolderPlus className="w-3 h-3 text-muted-foreground" />
                 </button>
               </div>
             )}
@@ -206,12 +267,12 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
                     onKeyDown={(e) => { if (e.key === 'Enter') commitFileCreate(); if (e.key === 'Escape') setCreating(null) }}
                     onBlur={commitFileCreate}
                     placeholder={creating === 'folder' ? 'folder-name' : 'file.txt'}
-                    className="flex-1 text-[11px] bg-transparent border-b border-[var(--color-primary)] outline-none py-0.5"
+                    className="flex-1 text-[11px] bg-transparent border-b border-(--color-primary) outline-none py-0.5"
                   />
                 </div>
               )}
               {tree.length === 0 && !creating ? (
-                <p className="text-xs text-[var(--color-muted-foreground)] px-2 py-2 text-center">No files</p>
+                <p className="text-xs text-muted-foreground px-2 py-2 text-center">No files</p>
               ) : (
                 tree.map((node) => <FileTreeNode key={node.relPath} node={node} />)
               )}
@@ -221,61 +282,88 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
       </div>
 
       {/* RAG Backend toggle */}
-      <div className="px-3 py-2 border-t border-[var(--color-border)]">
-        <div className="flex items-center gap-2">
-          <Server className={cn('w-3.5 h-3.5 shrink-0', ragReady ? 'text-green-500' : ragStarting ? 'text-blue-500' : 'text-[var(--color-muted-foreground)]')} />
-          <span className="text-xs flex-1 truncate">
-            {ragStarting ? 'Starting...' : ragReady ? 'RAG Engine' : 'RAG Engine'}
-          </span>
-          <InfoTip text="RAG Engine indexes your workspace files so the AI can search and retrieve relevant code or docs automatically during chat." />
+      <div className="px-3 py-2 border-t border-(--color-border)">
+        <SidebarInfoSection data={{
+          summary: 'Indexes your workspace files so the AI can search and pull relevant code or docs into its context automatically — no manual copy-paste needed.',
+          useCases: [
+            'Ask "how does auth work?" and get exact file locations',
+            'Agent auto-finds the right files when editing across a large codebase',
+            'Semantic + keyword hybrid search beats grep for natural language queries',
+            'Context stays relevant without hitting token limits',
+          ],
+          howItWorks: 'Files are chunked into ~400-token segments, embedded via sentence-transformers (runs locally, no API key), and stored in ChromaDB. Each query combines BM25 keyword search with vector similarity using Reciprocal Rank Fusion (RRF).',
+          tips: [
+            'Local embeddings work offline — no OpenAI key needed.',
+            'Re-index manually after large refactors via Settings → RAG Engine.',
+            'Files auto-update on save — no manual sync needed during normal work.',
+          ],
+        }}>
+          <Server className={cn('w-3.5 h-3.5 shrink-0', ragReady ? 'text-green-500' : ragStarting ? 'text-blue-500' : 'text-muted-foreground')} />
+          <span className="text-xs flex-1 truncate">{ragStarting ? 'Starting...' : 'RAG Engine'}</span>
           {ragStarting && <Loader2 className="w-3 h-3 text-blue-500 animate-spin shrink-0" />}
           <button
             onClick={handleRagToggle}
             disabled={ragStarting}
             className={cn(
               'relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
-              ragConfig.enabled ? 'bg-green-500' : 'bg-[var(--color-muted)]',
+              ragConfig.enabled ? 'bg-green-500' : 'bg-(--color-muted)',
               ragStarting && 'opacity-50 cursor-wait'
             )}
           >
-            <span className={cn(
-              'pointer-events-none inline-block h-3 w-3 rounded-full bg-white shadow transform transition-transform',
-              ragConfig.enabled ? 'translate-x-3' : 'translate-x-0'
-            )} />
+            <span className={cn('pointer-events-none inline-block h-3 w-3 rounded-full bg-white shadow transform transition-transform', ragConfig.enabled ? 'translate-x-3' : 'translate-x-0')} />
           </button>
-        </div>
-        {ragStarting && (
-          <p className="text-[10px] text-blue-500 mt-1 ml-5.5">Installing deps & starting server...</p>
-        )}
-        {ragConfig.enabled && !ragReady && !ragStarting && (
-          <p className="text-[10px] text-red-400 mt-1 ml-5.5">Failed — check Python in Settings</p>
-        )}
+        </SidebarInfoSection>
+        {ragStarting && <p className="text-[10px] text-blue-500 mt-1 ml-5">Installing deps & starting server...</p>}
+        {ragConfig.enabled && !ragReady && !ragStarting && <p className="text-[10px] text-red-400 mt-1 ml-5">Failed — check Python in Settings</p>}
       </div>
 
       {/* Save Chats toggle */}
-      <div className="px-3 py-1.5 border-t border-[var(--color-border)]">
-        <div className="flex items-center gap-2">
-          <BookOpen className={cn('w-3.5 h-3.5 shrink-0', trainingEnabled ? 'text-purple-500' : 'text-[var(--color-muted-foreground)]')} />
+      <div className="px-3 py-1.5 border-t border-(--color-border)">
+        <SidebarInfoSection data={{
+          summary: 'Records every conversation turn as a local training example in OpenAI fine-tune format. Nothing is sent externally — it builds a dataset you own.',
+          useCases: [
+            'Build a fine-tuning dataset from real agent conversations',
+            'Accumulate domain-specific examples over weeks passively',
+            'Export labeled Q&A pairs for training any custom model',
+            'Audit past conversations for quality or compliance',
+          ],
+          howItWorks: 'After each exchange, the system prompt + user message + assistant response are saved to .agentdesk/training/{agent}-{date}.jsonl. Each line is OpenAI fine-tune format: {"messages":[...]}. Use the Fine-Tune tab in Settings to upload and train.',
+          tips: [
+            'Leave this on — examples accumulate passively as you work.',
+            'You need 10+ examples to unlock fine-tuning.',
+            'Go to Settings → Fine-Tune to train a custom model on these examples.',
+          ],
+        }}>
+          <BookOpen className={cn('w-3.5 h-3.5 shrink-0', trainingEnabled ? 'text-purple-500' : 'text-muted-foreground')} />
           <span className="text-xs flex-1">Save Chats</span>
-          <InfoTip text="Saves your conversations locally as a dataset (.agentdesk/training/). Useful for building your own fine-tuning data. Nothing is sent externally." />
           <button
             onClick={handleTrainingToggle}
-            className={cn(
-              'relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
-              trainingEnabled ? 'bg-purple-500' : 'bg-[var(--color-muted)]'
-            )}
+            className={cn('relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors', trainingEnabled ? 'bg-purple-500' : 'bg-(--color-muted)')}
           >
             <span className={cn('pointer-events-none inline-block h-3 w-3 rounded-full bg-white shadow transform transition-transform', trainingEnabled ? 'translate-x-3' : 'translate-x-0')} />
           </button>
-        </div>
+        </SidebarInfoSection>
       </div>
 
       {/* Token Saver toggle */}
-      <div className="px-3 py-1.5 border-t border-[var(--color-border)]">
-        <div className="flex items-center gap-2">
-          <Zap className={cn('w-3.5 h-3.5 shrink-0', tokenSaverEnabled ? 'text-amber-500' : 'text-[var(--color-muted-foreground)]')} />
+      <div className="px-3 py-1.5 border-t border-(--color-border)">
+        <SidebarInfoSection data={{
+          summary: 'Compresses the context sent to the AI on each request — trims whitespace, collapses repeated patterns, and strips non-essential content — so you use fewer tokens and spend less.',
+          useCases: [
+            'Reduce API cost on long agent sessions with many tool calls',
+            'Fit more history into models with smaller context windows',
+            'Speed up responses by sending leaner prompts',
+            'Ultra mode for cheap bulk tasks where perfect fidelity is not critical',
+          ],
+          howItWorks: 'Lite removes extra blank lines and trims trailing whitespace. Full also collapses repeated whitespace inside content and shortens verbose tool results. Ultra aggressively truncates long file contents and tool outputs to their first N lines.',
+          tips: [
+            'Lite is safe for all tasks — minimal information loss.',
+            'Full is good for long agent loops with many file reads.',
+            'Ultra is best for cheap models (GPT-4o mini, Groq) on repetitive tasks.',
+          ],
+        }}>
+          <Zap className={cn('w-3.5 h-3.5 shrink-0', tokenSaverEnabled ? 'text-amber-500' : 'text-muted-foreground')} />
           <span className="text-xs flex-1">Token Saver</span>
-          <InfoTip text="Compresses context sent to the AI to reduce token usage and cost. Lite = light cleanup, Full = aggressive compression, Ultra = strip everything non-essential." />
           {tokenSaverEnabled && (
             <select
               value={tokenSaverLevel}
@@ -284,7 +372,7 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
                 setTokenSaver(true, level)
                 if (workspace) bridge.config.setSetting(workspace.path, 'tokenSaverLevel', level).catch(() => {})
               }}
-              className="text-[10px] bg-transparent border border-[var(--color-border)] rounded px-1 py-0.5 mr-1 text-[var(--color-foreground)]"
+              className="text-[10px] bg-transparent border border-(--color-border) rounded px-1 py-0.5 text-(--color-foreground)"
             >
               <option value="lite">Lite</option>
               <option value="full">Full</option>
@@ -292,47 +380,35 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
             </select>
           )}
           <button
-            onClick={() => {
-              const newVal = !tokenSaverEnabled
-              setTokenSaver(newVal)
-              if (workspace) bridge.config.setSetting(workspace.path, 'tokenSaverEnabled', newVal).catch(() => {})
-            }}
-            className={cn(
-              'relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
-              tokenSaverEnabled ? 'bg-amber-500' : 'bg-[var(--color-muted)]'
-            )}
+            onClick={() => { const v = !tokenSaverEnabled; setTokenSaver(v); if (workspace) bridge.config.setSetting(workspace.path, 'tokenSaverEnabled', v).catch(() => {}) }}
+            className={cn('relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors', tokenSaverEnabled ? 'bg-amber-500' : 'bg-(--color-muted)')}
           >
             <span className={cn('pointer-events-none inline-block h-3 w-3 rounded-full bg-white shadow transform transition-transform', tokenSaverEnabled ? 'translate-x-3' : 'translate-x-0')} />
           </button>
-        </div>
-        {tokenSaverEnabled && (
-          <p className="text-[10px] text-amber-500 mt-1 ml-5.5">AI responds in compressed style — fewer tokens</p>
-        )}
+        </SidebarInfoSection>
+        {tokenSaverEnabled && <p className="text-[10px] text-amber-500 mt-1 ml-5">Context compressed — {tokenSaverLevel} mode</p>}
       </div>
 
       {/* Footer */}
-      <div className="p-2 border-t border-[var(--color-border)] space-y-0.5">
+      <div className="p-2 border-t border-(--color-border) space-y-0.5">
         <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-xs" onClick={() => setNewAgentOpen(true)}>
           <Plus className="w-3.5 h-3.5" /> New Agent
         </Button>
-        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'search' ? 'bg-[var(--color-accent)]' : ''}`} onClick={() => togglePanel('search')}>
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'search' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('search')}>
           <Search className="w-3.5 h-3.5" /> Search
         </Button>
-        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'tasks' ? 'bg-[var(--color-accent)]' : ''}`} onClick={() => togglePanel('tasks')}>
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'tasks' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('tasks')}>
           <ListTodo className="w-3.5 h-3.5" /> Tasks
         </Button>
-        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'instructions' ? 'bg-[var(--color-accent)]' : ''}`} onClick={() => togglePanel('instructions')}>
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'instructions' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('instructions')}>
           <FileText className="w-3.5 h-3.5" /> Instructions
         </Button>
-        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'admin' ? 'bg-[var(--color-accent)]' : ''}`} onClick={() => togglePanel('admin')}>
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'admin' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('admin')}>
           <BarChart3 className="w-3.5 h-3.5" /> Dashboard
         </Button>
-        <div className="flex items-center w-full">
-          <Button variant="ghost" size="sm" className="flex-1 justify-start gap-2 text-xs" onClick={() => setSettingsOpen(true)}>
-            <Settings className="w-3.5 h-3.5" /> Settings
-          </Button>
-          <InfoTip text="Configure API keys, RAG engine, Ollama models, appearance, privacy, and fine-tuning options." />
-        </div>
+        <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-xs" onClick={() => setSettingsOpen(true)}>
+          <Settings className="w-3.5 h-3.5" /> Settings
+        </Button>
       </div>
 
       <NewAgentDialog open={newAgentOpen} onOpenChange={setNewAgentOpen} />

@@ -38,6 +38,71 @@ function InfoTip({ text, direction = 'top' }: { text: string; direction?: 'top' 
   )
 }
 
+interface FeatureInfoData {
+  title: string
+  summary: string
+  useCases: string[]
+  howItWorks: string
+  tips?: string[]
+}
+
+function FeatureInfo({ data }: { data: FeatureInfoData }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <span className="inline-flex flex-col">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md border transition-colors ${
+          open
+            ? 'border-[var(--color-primary)] text-[var(--color-primary)] bg-[var(--color-primary)]/10'
+            : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:border-[var(--color-foreground)]/30'
+        }`}
+        title={open ? 'Hide info' : 'More info'}
+      >
+        <Info className="w-3 h-3" />
+        <span>{open ? 'Less' : 'Info'}</span>
+      </button>
+      {open && (
+        <span className="block mt-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-muted)]/30 p-3 text-xs space-y-2.5 not-italic">
+          <span className="block font-medium text-[var(--color-foreground)]">{data.title}</span>
+          <span className="block text-[var(--color-muted-foreground)] leading-relaxed">{data.summary}</span>
+
+          <span className="block">
+            <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] mb-1">Use Cases</span>
+            <span className="block space-y-0.5">
+              {data.useCases.map((uc, i) => (
+                <span key={i} className="flex items-start gap-1.5 text-[var(--color-foreground)]">
+                  <span className="mt-1 w-1 h-1 rounded-full bg-[var(--color-primary)] shrink-0" />
+                  <span>{uc}</span>
+                </span>
+              ))}
+            </span>
+          </span>
+
+          <span className="block border-t border-[var(--color-border)] pt-2">
+            <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] mb-1">How It Works</span>
+            <span className="block text-[var(--color-muted-foreground)] leading-relaxed">{data.howItWorks}</span>
+          </span>
+
+          {data.tips && data.tips.length > 0 && (
+            <span className="block border-t border-[var(--color-border)] pt-2">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] mb-1">Tips</span>
+              <span className="block space-y-0.5">
+                {data.tips.map((tip, i) => (
+                  <span key={i} className="flex items-start gap-1.5 text-[var(--color-muted-foreground)]">
+                    <span className="shrink-0">→</span>
+                    <span>{tip}</span>
+                  </span>
+                ))}
+              </span>
+            </span>
+          )}
+        </span>
+      )}
+    </span>
+  )
+}
+
 function TrainingDataPanel({ stats, onClear, workspacePath }: {
   stats: { totalExamples: number; totalSizeBytes: number }
   onClear: () => void
@@ -254,7 +319,29 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
             <div className="space-y-6">
           {/* API Keys tab */}
           {tab === 'keys' && (
-          <section>
+          <section className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold">API Keys</p>
+                <p className="text-xs text-[var(--color-muted-foreground)] mt-0.5">Connect AI providers to enable chat, agent, and reasoning modes.</p>
+              </div>
+              <FeatureInfo data={{
+                title: 'API Keys',
+                summary: 'API keys authenticate AgentDesk with AI providers. Each key is encrypted with AES-256-GCM using a machine-bound secret — it never leaves your device in plaintext.',
+                useCases: [
+                  'Chat with Claude, GPT-4o, Gemini, Mistral, or Groq',
+                  'Run multi-step agent loops with tool calling',
+                  'Use extended thinking / reasoning mode (Anthropic, OpenAI o-series)',
+                  'Fine-tune custom models on OpenAI using your saved chats',
+                ],
+                howItWorks: 'Keys are stored in .agentdesk/config.json, encrypted using scrypt(machineId + salt) as the key derivation function. Each provider key is decrypted in memory only when a request is made, then discarded.',
+                tips: [
+                  'You only need one provider key to get started — Anthropic Claude Sonnet is a good default.',
+                  'Ollama (no key needed) works completely offline — great for sensitive codebases.',
+                  'OpenAI key is also required for fine-tuning even if you chat with Anthropic.',
+                ],
+              }} />
+            </div>
             <div className="space-y-3">
               {PROVIDERS.map((provider) => (
                 <ProviderKeyRow
@@ -276,14 +363,60 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
 
           {/* RAG Engine tab */}
           {tab === 'rag' && (
-            <section>
+            <section className="space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold">RAG Engine</p>
+                  <p className="text-xs text-[var(--color-muted-foreground)] mt-0.5">Indexes your workspace so the AI can retrieve relevant files and code automatically.</p>
+                </div>
+                <FeatureInfo data={{
+                  title: 'RAG Engine (Retrieval-Augmented Generation)',
+                  summary: 'RAG lets the AI search your codebase before answering. Instead of you manually pasting files, the agent automatically finds the most relevant chunks and injects them into the prompt.',
+                  useCases: [
+                    'Ask questions about any file without opening it first',
+                    'Agent finds the right service/class when editing across large codebases',
+                    '"Where is X implemented?" queries answered with exact file locations',
+                    'Automatic context injection keeps prompts relevant without hitting token limits',
+                  ],
+                  howItWorks: 'Files are chunked into ~400-token segments, embedded via sentence-transformers (local, no API key) or OpenAI, and stored in ChromaDB. On each query, BM25 keyword search + vector similarity are combined via Reciprocal Rank Fusion (RRF) for hybrid results.',
+                  tips: [
+                    'Local embeddings (default) work offline — no API key required.',
+                    'Add external DBs (Pinecone, Qdrant) to share an index across machines.',
+                    'Re-index after large refactors — files are auto-indexed on save otherwise.',
+                    'Hybrid search (BM25 + semantic) beats pure vector search for code identifiers.',
+                  ],
+                }} />
+              </div>
               <RagSettings />
             </section>
           )}
 
           {/* Ollama tab */}
           {tab === 'ollama' && (
-            <section>
+            <section className="space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold">Ollama — Local Models</p>
+                  <p className="text-xs text-[var(--color-muted-foreground)] mt-0.5">Run open-source AI models entirely on your Mac. No API key, no data sent externally.</p>
+                </div>
+                <FeatureInfo data={{
+                  title: 'Ollama Local Models',
+                  summary: 'Ollama runs quantized open-source LLMs (Llama, Mistral, Phi, Qwen, DeepSeek, etc.) locally using llama.cpp. All inference happens on your CPU/GPU — nothing leaves your machine.',
+                  useCases: [
+                    'Work on sensitive codebases that cannot touch cloud APIs',
+                    'Zero API cost — run unlimited queries on your own hardware',
+                    'Offline development with no internet dependency',
+                    'Launch specialized agents (OpenClaw, Codex, etc.) in Local Agent mode',
+                  ],
+                  howItWorks: 'Ollama exposes an OpenAI-compatible API at localhost:11434. AgentDesk connects to it using the same streaming path as cloud providers. Models are downloaded once and cached in ~/.ollama/models.',
+                  tips: [
+                    'Qwen2.5-Coder and DeepSeek-Coder are best for code tasks.',
+                    'Use Metal acceleration on Apple Silicon — models run at 30–80 tok/s on M-series chips.',
+                    'Smaller models (3B–7B) are faster; 14B+ models are more capable but slower.',
+                    'Pull a model once: ollama pull qwen2.5-coder:7b',
+                  ],
+                }} />
+              </div>
               <OllamaSettings />
             </section>
           )}
@@ -292,7 +425,20 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
           {tab === 'appearance' && workspace && (
             <section className="space-y-6">
               <div>
-                <p className="text-sm font-medium mb-3">Theme</p>
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-medium">Theme</p>
+                  <FeatureInfo data={{
+                    title: 'Theme',
+                    summary: 'Switch the app between light, dark, or system-matched appearance. The setting is saved per-workspace so different projects can have different themes.',
+                    useCases: [
+                      'Dark mode for late-night coding sessions',
+                      'Light mode for daytime design reviews or screenshots',
+                      'System mode to automatically follow macOS appearance',
+                    ],
+                    howItWorks: 'Applies a CSS class (light/dark) to the root element. System mode uses the prefers-color-scheme media query via Tailwind.',
+                    tips: ['System mode is the default — it follows your Mac appearance setting automatically.'],
+                  }} />
+                </div>
                 <div className="flex gap-2">
                   {(['light', 'dark', 'system'] as const).map((t) => (
                     <Button
@@ -309,25 +455,43 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
               </div>
 
               {/* Save Chats */}
-              <div className="border-t border-[var(--color-border)] pt-4">
-                <div className="flex items-center justify-between mb-2">
+              <div className="border-t border-[var(--color-border)] pt-4 space-y-2">
+                <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium flex items-center gap-1.5">Save Chats <InfoTip text="Saves your conversations locally as a dataset in .agentdesk/training/. Useful for building your own fine-tuning data. Nothing is sent externally." /></p>
+                    <p className="text-sm font-medium">Save Chats</p>
                     <p className="text-xs text-[var(--color-muted-foreground)]">Records Q&amp;A pairs locally for building your own dataset</p>
                   </div>
-                  <button
-                    onClick={toggleTraining}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                      trainingEnabled ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-muted)]'
-                    }`}
-                  >
-                    <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-lg transform transition-transform ${
-                      trainingEnabled ? 'translate-x-4' : 'translate-x-0'
-                    }`} />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <FeatureInfo data={{
+                      title: 'Save Chats',
+                      summary: 'Records every conversation turn as a JSONL training example stored locally in your workspace. Nothing is sent anywhere — it builds a dataset you own.',
+                      useCases: [
+                        'Build a fine-tuning dataset from real agent conversations',
+                        'Replay or audit past Q&A exchanges',
+                        'Export labeled examples for custom model training on OpenAI',
+                        'Accumulate domain-specific examples (e.g. your coding style) over weeks',
+                      ],
+                      howItWorks: 'After each exchange, the system prompt + user message + assistant response are appended to .agentdesk/training/{agent}-{date}.jsonl in OpenAI fine-tune format ({"messages": [...]}). The Fine-Tune tab can merge + upload these files to OpenAI.',
+                      tips: [
+                        'Only meaningful exchanges are saved — tool-call-only turns are skipped.',
+                        'You need 10+ examples before fine-tuning is unlocked.',
+                        'Use Export Bundle in Fine-Tune tab to get a merged JSONL ready for any provider.',
+                      ],
+                    }} />
+                    <button
+                      onClick={toggleTraining}
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                        trainingEnabled ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-muted)]'
+                      }`}
+                    >
+                      <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-lg transform transition-transform ${
+                        trainingEnabled ? 'translate-x-4' : 'translate-x-0'
+                      }`} />
+                    </button>
+                  </div>
                 </div>
                 {trainingStats && (
-                  <p className="text-xs text-[var(--color-muted-foreground)] mt-1">{trainingStats.totalExamples} examples saved · <button className="underline" onClick={() => setTab('finetune')}>Fine-Tune →</button></p>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">{trainingStats.totalExamples} examples saved · <button className="underline" onClick={() => setTab('finetune')}>Fine-Tune →</button></p>
                 )}
               </div>
             </section>
@@ -339,12 +503,12 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
 
               {/* Master toggle */}
               <div className={`rounded-xl p-4 border ${privacyMode ? 'border-green-500/40 bg-green-500/5' : 'border-yellow-500/40 bg-yellow-500/5'}`}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
                     {privacyMode
                       ? <ShieldCheck className="w-5 h-5 text-green-500 shrink-0" />
                       : <ShieldOff className="w-5 h-5 text-yellow-500 shrink-0" />}
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-sm font-semibold">{privacyMode ? 'Privacy Mode — ON' : 'Privacy Mode — OFF'}</p>
                       <p className="text-xs text-[var(--color-muted-foreground)] mt-0.5">
                         {privacyMode
@@ -353,16 +517,34 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                       </p>
                     </div>
                   </div>
-                  <button
-                    onClick={togglePrivacy}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                      privacyMode ? 'bg-green-500' : 'bg-yellow-500'
-                    }`}
-                  >
-                    <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-lg transform transition-transform ${
-                      privacyMode ? 'translate-x-4' : 'translate-x-0'
-                    }`} />
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <FeatureInfo data={{
+                      title: 'Privacy Mode',
+                      summary: 'When ON, AgentDesk sends explicit opt-out headers with every API request telling providers not to use your data for model training.',
+                      useCases: [
+                        'Protect proprietary code from being used in AI training datasets',
+                        'Comply with company policy or client NDAs about AI data usage',
+                        'Prevent sensitive conversations from influencing future AI responses for others',
+                        'Required for GDPR/CCPA compliance in regulated industries',
+                      ],
+                      howItWorks: 'Anthropic: adds "anthropic-no-training: true" header. OpenAI: adds "OpenAI-No-Training: true" header. Google, Mistral, Groq: already opt-out by default in their API terms — no header needed. Ollama: 100% local, never reaches any server.',
+                      tips: [
+                        'Privacy Mode is ON by default — you have to explicitly turn it off.',
+                        'Even with Privacy Mode OFF, your data is protected by each provider\'s API data policy (not the same as their consumer products).',
+                        'For maximum privacy, use Ollama — zero data ever leaves your machine.',
+                      ],
+                    }} />
+                    <button
+                      onClick={togglePrivacy}
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                        privacyMode ? 'bg-green-500' : 'bg-yellow-500'
+                      }`}
+                    >
+                      <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-lg transform transition-transform ${
+                        privacyMode ? 'translate-x-4' : 'translate-x-0'
+                      }`} />
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -391,65 +573,102 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
               <div>
                 <p className="text-xs font-semibold text-[var(--color-muted-foreground)] uppercase tracking-wider mb-2">Provider opt-out status</p>
                 <div className="space-y-2 text-xs">
-                  {[
+                  {([
                     {
                       name: 'Anthropic (Claude)',
-                      defaultSafe: true,
                       optOut: 'anthropic-no-training: true header sent on every call',
                       optOutActive: true,
                       url: 'https://www.anthropic.com/privacy',
+                      info: {
+                        title: 'Anthropic Data Policy',
+                        summary: 'By default, Anthropic may use API inputs/outputs to improve models. With Privacy Mode ON, AgentDesk sends the "anthropic-no-training: true" request header, which opts your account out of training data collection for every call.',
+                        useCases: ['Protect proprietary source code sent to Claude', 'Comply with NDAs that prohibit sharing code with AI training pipelines', 'GDPR Article 21 — right to object to processing'],
+                        howItWorks: 'The header is attached to every request via the Anthropic SDK defaultHeaders option and also to direct fetch calls in toolCaller.ts. Anthropic honors the header at their API gateway layer.',
+                        tips: ['Anthropic\'s consumer products (Claude.ai) have separate data policies — this opt-out only applies to API usage.'],
+                      } as FeatureInfoData,
                     },
                     {
-                      name: 'OpenAI (ChatGPT, o3)',
-                      defaultSafe: true,
+                      name: 'OpenAI (GPT-4o, o3)',
                       optOut: 'OpenAI-No-Training: true header sent on every call',
                       optOutActive: true,
                       url: 'https://openai.com/policies/api-data-usage-policies',
+                      info: {
+                        title: 'OpenAI API Data Policy',
+                        summary: 'OpenAI API data is not used for training by default for paid accounts. Privacy Mode additionally sends "OpenAI-No-Training: true" as an explicit belt-and-suspenders opt-out.',
+                        useCases: ['Protect code and conversations from influencing future GPT model versions', 'Required for enterprise SOC 2 / HIPAA-adjacent compliance'],
+                        howItWorks: 'Header appended to every fetch call in the OpenAI provider adapter. OpenAI\'s API terms already exclude training for paying customers, so this is a belt-and-suspenders measure.',
+                        tips: ['ChatGPT (consumer) and the API have separate policies — conversations in ChatGPT are still used for training by default unless opted out separately.'],
+                      } as FeatureInfoData,
                     },
                     {
                       name: 'Google (Gemini)',
-                      defaultSafe: true,
-                      optOut: 'API data not used for training by default per Google policy',
+                      optOut: 'Safe by default — API data not used for training per Google policy',
                       optOutActive: false,
                       url: 'https://ai.google.dev/gemini-api/terms',
+                      info: {
+                        title: 'Google Gemini API Policy',
+                        summary: 'Google\'s Gemini API terms explicitly state that prompts and responses are not used to train Google\'s generative models. No opt-out header is needed — it\'s the default for API customers.',
+                        useCases: ['Use Gemini\'s 1M token context window without worrying about data leakage', 'Suitable for enterprise use under Google Cloud DPA'],
+                        howItWorks: 'Google\'s API data processing agreement covers Gemini API. Data may be logged for safety/abuse detection but not used for model training.',
+                        tips: ['Gemini consumer app (gemini.google.com) has different terms — only the API is safe by default.'],
+                      } as FeatureInfoData,
                     },
                     {
                       name: 'Mistral AI',
-                      defaultSafe: true,
-                      optOut: 'API data not used for training by default per Mistral policy',
+                      optOut: 'Safe by default — API data not used for training per Mistral policy',
                       optOutActive: false,
                       url: 'https://mistral.ai/terms',
+                      info: {
+                        title: 'Mistral AI Data Policy',
+                        summary: 'Mistral\'s API terms do not permit using customer API data for model training without explicit consent. EU-based company subject to GDPR, providing strong data protection guarantees.',
+                        useCases: ['EU-regulated industries requiring data residency in Europe', 'Organizations that prefer EU jurisdiction for AI processing'],
+                        howItWorks: 'Mistral processes requests under GDPR as a data processor. Their infrastructure is EU-based. API requests are not routed through US data centers.',
+                        tips: ['Mistral is a good choice when EU data sovereignty is a hard requirement.'],
+                      } as FeatureInfoData,
                     },
                     {
                       name: 'Groq',
-                      defaultSafe: true,
-                      optOut: 'API data not used for model training per Groq policy',
+                      optOut: 'Safe by default — API data not used for model training per Groq policy',
                       optOutActive: false,
                       url: 'https://groq.com/privacy-policy',
+                      info: {
+                        title: 'Groq Privacy Policy',
+                        summary: 'Groq\'s privacy policy explicitly states that API inputs and outputs are not used to train or improve their models. Data may be retained briefly for abuse detection.',
+                        useCases: ['High-speed inference for time-sensitive workflows without privacy tradeoffs', 'Rapid prototyping on sensitive codebases'],
+                        howItWorks: 'Groq runs inference on their LPU hardware. They act as a data processor — your data is processed to generate a response and not retained for training.',
+                        tips: ['Groq retains logs for up to 30 days for security purposes — if zero retention is required, use Ollama.'],
+                      } as FeatureInfoData,
                     },
                     {
                       name: 'Ollama (Local)',
-                      defaultSafe: true,
                       optOut: '100% local — zero data leaves your machine',
                       optOutActive: false,
                       url: '',
+                      info: {
+                        title: 'Ollama — Maximum Privacy',
+                        summary: 'Ollama runs models entirely on your local machine. No network request is made to any AI provider. Your prompts, code, and responses never leave your computer.',
+                        useCases: ['Highest-security codebases — banking, defense, healthcare, legal', 'Air-gapped environments with no internet access', 'Unlimited usage with zero cost or rate limits', 'Full GDPR/HIPAA/SOC 2 compliance with no third-party data processors'],
+                        howItWorks: 'Ollama serves an OpenAI-compatible API at localhost:11434. AgentDesk connects to it the same way it connects to cloud providers — only the network destination is localhost instead of an external server.',
+                        tips: ['Apple Silicon Macs run local models very fast — M2/M3 Pro/Max can run 14B models at useful speeds.', 'Models are downloaded once (~4–8 GB) and cached permanently in ~/.ollama/models.'],
+                      } as FeatureInfoData,
                     },
-                  ].map((p) => (
-                    <div key={p.name} className="flex items-start gap-2 rounded-lg border border-[var(--color-border)] px-3 py-2">
-                      <ShieldCheck className="w-3.5 h-3.5 text-green-500 shrink-0 mt-0.5" />
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium">{p.name}</p>
-                        <p className="text-[var(--color-muted-foreground)]">
-                          {privacyMode && p.optOutActive
-                            ? <span className="text-green-600 dark:text-green-400">✓ {p.optOut}</span>
-                            : p.optOut}
-                        </p>
+                  ] as Array<{ name: string; optOut: string; optOutActive: boolean; url: string; info: FeatureInfoData }>).map((p) => (
+                    <div key={p.name} className="rounded-lg border border-(--color-border) px-3 py-2 space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-green-500 shrink-0" />
+                        <span className="font-medium flex-1">{p.name}</span>
+                        <FeatureInfo data={p.info} />
+                        {p.url && (
+                          <a href={p.url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-muted-foreground hover:text-(--color-foreground)">
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
                       </div>
-                      {p.url && (
-                        <a href={p.url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
+                      <p className="text-muted-foreground pl-5">
+                        {privacyMode && p.optOutActive
+                          ? <span className="text-green-600 dark:text-green-400">✓ {p.optOut}</span>
+                          : p.optOut}
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -477,19 +696,76 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
           {tab === 'finetune' && (
             <section className="space-y-4">
 
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold">Fine-Tune a Custom Model</p>
+                  <p className="text-xs text-[var(--color-muted-foreground)] mt-0.5">Train a personalized AI on your saved conversations.</p>
+                </div>
+                <FeatureInfo data={{
+                  title: 'Fine-Tuning',
+                  summary: 'Fine-tuning trains a base model (GPT-4o mini, GPT-3.5) on your saved chat examples so the resulting model behaves more like your specific workflow — your coding style, terminology, and problem-solving patterns.',
+                  useCases: [
+                    'Build an agent that already knows your codebase conventions without lengthy system prompts',
+                    'Reduce system prompt length — bake instructions into the model weights instead',
+                    'Create a domain expert (e.g. a model that knows your internal API patterns)',
+                    'Lower cost per token by using a smaller fine-tuned model vs a larger base model',
+                  ],
+                  howItWorks: '1) Save Chats records Q&A pairs as JSONL. 2) Export Bundle merges files into train.jsonl. 3) The file is uploaded to OpenAI Files API. 4) A fine-tuning job is created — OpenAI trains for ~10–30 min. 5) The resulting model ID can be used in the model selector.',
+                  tips: [
+                    '10 examples is the minimum — 50–200 high-quality examples produces much better results.',
+                    'Quality beats quantity: a focused 20-example dataset outperforms 200 noisy examples.',
+                    'GPT-4o mini fine-tuned on your data often beats GPT-4o base for your specific tasks at 10× lower cost.',
+                    'After fine-tuning, add the returned model ID as a custom model in the model selector.',
+                  ],
+                }} />
+              </div>
+
               {/* Steps */}
               <div className="grid grid-cols-3 gap-2">
-                {[
-                  { step: '1', label: 'Save Chats', desc: 'Turn on Save Chats in the sidebar', done: trainingEnabled },
-                  { step: '2', label: 'Collect Examples', desc: `${trainingStats?.totalExamples ?? 0} / 10 examples collected`, done: (trainingStats?.totalExamples ?? 0) >= 10 },
-                  { step: '3', label: 'Fine-Tune', desc: 'Upload & train your custom model', done: false },
-                ].map((s) => (
-                  <div key={s.step} className={`rounded-xl border px-3 py-3 text-center space-y-1 ${s.done ? 'border-green-500/40 bg-green-500/5' : 'border-[var(--color-border)] bg-[var(--color-muted)]/20'}`}>
-                    <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold mx-auto ${s.done ? 'bg-green-500 text-white' : 'bg-[var(--color-muted)] text-[var(--color-muted-foreground)]'}`}>
-                      {s.done ? '✓' : s.step}
+                {([
+                  {
+                    step: '1', label: 'Save Chats', done: trainingEnabled,
+                    desc: 'Turn on Save Chats in the sidebar',
+                    info: {
+                      title: 'Step 1 — Save Chats',
+                      summary: 'Every conversation you have gets saved as a training example in OpenAI fine-tune JSONL format. The more you use the agent, the richer your dataset becomes.',
+                      useCases: ['Record real interactions that reflect how you actually work', 'Build examples organically — no labeling or annotation needed', 'Each chat turn becomes one system+user+assistant triplet'],
+                      howItWorks: 'Stored in .agentdesk/training/{agent}-{date}.jsonl. Each line is {"messages":[{"role":"system",...},{"role":"user",...},{"role":"assistant",...}]} — OpenAI fine-tune format.',
+                      tips: ['Turn this on early and leave it running — examples accumulate passively.', 'Only complete turns are saved — partial or aborted messages are skipped.'],
+                    } as FeatureInfoData,
+                  },
+                  {
+                    step: '2', label: 'Collect Examples', done: (trainingStats?.totalExamples ?? 0) >= 10,
+                    desc: `${trainingStats?.totalExamples ?? 0} / 10 examples collected`,
+                    info: {
+                      title: 'Step 2 — Collect Examples',
+                      summary: 'OpenAI requires a minimum of 10 training examples. Quality matters more than quantity — aim for examples that demonstrate the exact behavior you want the fine-tuned model to replicate.',
+                      useCases: ['Curate examples that show your preferred coding style', 'Include examples of the agent correctly using tools', 'Mix short and long responses for a balanced dataset'],
+                      howItWorks: 'AgentDesk counts unique conversation turns across all saved JSONL files in .agentdesk/training/. The progress bar shows your count toward the 10-example minimum.',
+                      tips: ['50–200 high-quality examples produces a noticeably better model than the 10-example minimum.', 'Review your JSONL files and delete poor examples before fine-tuning.'],
+                    } as FeatureInfoData,
+                  },
+                  {
+                    step: '3', label: 'Fine-Tune', done: false,
+                    desc: 'Upload & train your custom model',
+                    info: {
+                      title: 'Step 3 — Fine-Tune on OpenAI',
+                      summary: 'AgentDesk merges all your JSONL files, uploads them to the OpenAI Files API, and creates a fine-tuning job. After 10–30 minutes, you get a custom model ID you can use anywhere.',
+                      useCases: ['Get a model that already knows your codebase conventions', 'Shorter system prompts — bake your instructions into the weights', 'Lower cost: a fine-tuned GPT-4o mini often outperforms base GPT-4o for your tasks'],
+                      howItWorks: '1) Export bundle merges all JSONL into train.jsonl. 2) File uploaded via POST /v1/files. 3) Job created via POST /v1/fine_tuning/jobs. 4) OpenAI trains async — you get a model ID like ft:gpt-4o-mini:org::abc123.',
+                      tips: ['Requires an OpenAI API key even if you use Anthropic for chat.', 'The resulting model ID can be used as a custom model in the model selector.', 'GPT-4o mini fine-tuned ≈ GPT-4o base, at ~10× lower cost per token.'],
+                    } as FeatureInfoData,
+                  },
+                ] as Array<{ step: string; label: string; desc: string; done: boolean; info: FeatureInfoData }>).map((s) => (
+                  <div key={s.step} className={`rounded-xl border px-3 py-3 space-y-1.5 ${s.done ? 'border-green-500/40 bg-green-500/5' : 'border-(--color-border) bg-[var(--color-muted)]/20'}`}>
+                    <div className="flex items-center gap-2">
+                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${s.done ? 'bg-green-500 text-white' : 'bg-[var(--color-muted)] text-muted-foreground'}`}>
+                        {s.done ? '✓' : s.step}
+                      </div>
+                      <span className="text-xs font-semibold flex-1">{s.label}</span>
+                      <FeatureInfo data={s.info} />
                     </div>
-                    <p className="text-xs font-semibold">{s.label}</p>
-                    <p className="text-[10px] text-[var(--color-muted-foreground)]">{s.desc}</p>
+                    <p className="text-[10px] text-muted-foreground pl-8">{s.desc}</p>
                   </div>
                 ))}
               </div>
@@ -545,6 +821,87 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
   )
 }
 
+const PROVIDER_INFO: Record<string, FeatureInfoData> = {
+  anthropic: {
+    title: 'Anthropic — Claude',
+    summary: 'Claude is Anthropic\'s flagship AI. Claude 3.5 Sonnet is the best all-around model for coding, writing, and reasoning. Claude supports extended thinking (Reason mode) and native tool use (Agent mode).',
+    useCases: [
+      'Long-context code reviews (200k token context window)',
+      'Reason mode with extended thinking budget for hard problems',
+      'Agent loops with all 18 tools — reads, writes, runs terminal commands',
+      'Best-in-class instruction following and nuanced responses',
+    ],
+    howItWorks: 'Uses the Anthropic SDK with streaming. Extended thinking passes a budget_tokens parameter that lets Claude "think before answering." Tool calls use native function calling format.',
+    tips: [
+      'claude-sonnet-4-5 is the best default — fast and capable.',
+      'claude-opus-4 is slower but stronger for complex multi-step tasks.',
+      'Enable Reason mode for architecture decisions or hard debugging.',
+    ],
+  },
+  openai: {
+    title: 'OpenAI — GPT-4o & o-series',
+    summary: 'OpenAI provides GPT-4o (fast multimodal), o3/o1 (deep reasoning), and GPT-4o mini (cheap and fast). Also required for fine-tuning regardless of which provider you use for chat.',
+    useCases: [
+      'Vision tasks — GPT-4o natively understands images and screenshots',
+      'o3-mini / o1 for mathematical reasoning or complex logic chains',
+      'Fine-tuning custom models on your saved conversations',
+      'Cheap bulk queries with GPT-4o mini at low cost per token',
+    ],
+    howItWorks: 'Uses raw fetch + SSE parser (not the OpenAI SDK) to avoid CORS issues in Electron. Sends OpenAI-No-Training header when Privacy Mode is ON.',
+    tips: [
+      'Required for the Fine-Tune tab regardless of your chat provider.',
+      'GPT-4o vision works with image file attachments in chat.',
+      'o3-mini is much cheaper than o1 with similar reasoning capability.',
+    ],
+  },
+  gemini: {
+    title: 'Google — Gemini',
+    summary: 'Gemini 1.5 Pro has the largest context window (1M tokens) of any available model. Gemini Flash is extremely fast and cheap. Google\'s API does not use your data for training by default.',
+    useCases: [
+      'Entire large codebases in a single prompt with 1M token context',
+      'Fast cheap chat with Gemini Flash — great for quick questions',
+      'Video and image analysis (Gemini is natively multimodal)',
+      'Google Search grounding for up-to-date factual queries',
+    ],
+    howItWorks: 'Uses @google/genai SDK. Vision is handled via inlineData base64 content blocks. API data is not used for training by default per Google Workspace policy.',
+    tips: [
+      'Gemini 1.5 Pro handles entire repos — paste a full project for a holistic review.',
+      'Flash is ~10× cheaper than Pro — use it for routing, classification, or quick lookups.',
+    ],
+  },
+  mistral: {
+    title: 'Mistral AI',
+    summary: 'Mistral offers efficient open-weight models. Mistral Large is competitive with GPT-4 class models. Mistral Nemo (12B) is a fast, small model. No training on API data by default.',
+    useCases: [
+      'European regulatory compliance — Mistral is EU-based',
+      'Cost-effective agent loops with Mistral Small',
+      'Code completion and generation with Codestral',
+      'On-prem deployment option via Mistral self-hosted',
+    ],
+    howItWorks: 'Uses raw fetch + SSE parser with OpenAI-compatible endpoint format. API data policy explicitly excludes training use.',
+    tips: [
+      'Mistral Large 2 is strong at code and follows complex instructions well.',
+      'Good choice if EU data residency matters for your use case.',
+    ],
+  },
+  groq: {
+    title: 'Groq — Ultra-fast Inference',
+    summary: 'Groq runs open-source models (Llama, Gemma, Mixtral) on custom LPU chips at extremely high speed — typically 300–800 tokens/second, much faster than GPU-based providers.',
+    useCases: [
+      'Real-time streaming responses that feel instant',
+      'High-throughput agent loops where speed is critical',
+      'Rapid prototyping and iteration with sub-second first tokens',
+      'Cost-effective Llama 3 inference at scale',
+    ],
+    howItWorks: 'OpenAI-compatible API. Uses raw fetch + SSE parser. Groq\'s LPU (Language Processing Unit) is purpose-built for transformer inference, achieving deterministic latency.',
+    tips: [
+      'Llama-3.3-70b on Groq is both faster and cheaper than most cloud options.',
+      'Not ideal for very long contexts — most Groq models cap at 32k tokens.',
+      'Groq does not use API data for model training per their privacy policy.',
+    ],
+  },
+}
+
 interface ProviderKeyRowProps {
   providerId: string
   name: string
@@ -584,12 +941,15 @@ function ProviderKeyRow({ providerId, name, color, placeholder, docsUrl, hasKey,
     setShow((v) => !v)
   }
 
+  const info = PROVIDER_INFO[providerId]
+
   return (
-    <div className="space-y-1.5">
+    <div className="rounded-xl border border-[var(--color-border)] p-3 space-y-2">
       <div className="flex items-center gap-2">
-        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
-        <span className="text-sm font-medium">{name}</span>
-        {hasKey && <span className="text-xs text-green-500 ml-auto">Connected</span>}
+        <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
+        <span className="text-sm font-medium flex-1">{name}</span>
+        {hasKey && <span className="text-xs text-green-500">Connected</span>}
+        {info && <FeatureInfo data={info} />}
         <a href={docsUrl} target="_blank" rel="noreferrer" className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
           <ExternalLink className="w-3 h-3" />
         </a>
