@@ -197,29 +197,31 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
         {message.error && (
           <p className="text-xs text-[var(--color-destructive)] mt-2">Something went wrong. Please try again.</p>
         )}
+      </div>
 
-        {/* Copy + Regenerate buttons — shown on hover */}
-        {!message.isStreaming && hovered && (
-          <div className="absolute -bottom-8 right-0 flex items-center gap-1 z-10">
+      {/* Copy + Retry buttons — float to the right of the bubble on hover */}
+      {!message.isStreaming && hovered && (
+        <div className="flex items-center gap-1 self-end mb-1 shrink-0">
+          <button
+            onClick={handleCopy}
+            title="Copy"
+            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-card)] border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] text-[10px] shadow-sm transition-colors"
+          >
+            {copied ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+          {isLastAssistant && (
             <button
-              onClick={handleCopy}
+              onClick={handleRegenerate}
+              title="Retry"
               className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-card)] border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] text-[10px] shadow-sm transition-colors"
             >
-              {copied ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />}
-              {copied ? 'Copied' : 'Copy'}
+              <RefreshCw className="w-3 h-3" />
+              Retry
             </button>
-            {isLastAssistant && (
-              <button
-                onClick={handleRegenerate}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-card)] border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] text-[10px] shadow-sm transition-colors"
-              >
-                <RefreshCw className="w-3 h-3" />
-                Retry
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   )
 })
