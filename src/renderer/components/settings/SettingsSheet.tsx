@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog'
+import { useState, useEffect, type ElementType } from 'react'
+import { Dialog, DialogContent, DialogClose, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
-import { Eye, EyeOff, ExternalLink, Shield, ShieldOff, ShieldCheck, Info } from 'lucide-react'
+import { Eye, EyeOff, ExternalLink, Shield, ShieldOff, ShieldCheck, Info, KeyRound, Database, Bot, Palette, Sparkles, X } from 'lucide-react'
 import { PROVIDERS } from '../../constants/providers'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
@@ -12,11 +12,30 @@ import type { ProviderId } from '../../types/provider'
 import { bridge } from '../../bridge/electron'
 import { uploadTrainingFile, createFineTuneJob, listFineTuneJobs, FINE_TUNE_BASE_MODELS, type FineTuneJob } from '../../services/fineTune'
 
-type Tab = 'keys' | 'rag' | 'ollama' | 'appearance' | 'privacy'
+type Tab = 'keys' | 'rag' | 'ollama' | 'appearance' | 'privacy' | 'finetune'
 
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
+}
+
+function InfoTip({ text, direction = 'top' }: { text: string; direction?: 'top' | 'right' }) {
+  const [show, setShow] = useState(false)
+  const pos = direction === 'right'
+    ? 'left-full top-1/2 -translate-y-1/2 ml-2'
+    : 'bottom-5 left-1/2 -translate-x-1/2'
+  return (
+    <span className="relative inline-flex">
+      <button onMouseEnter={() => setShow(true)} onMouseLeave={() => setShow(false)} className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] transition-colors">
+        <Info className="w-3.5 h-3.5" />
+      </button>
+      {show && (
+        <span className={`absolute ${pos} z-50 w-60 rounded-lg bg-[var(--color-popover)] border border-[var(--color-border)] shadow-lg px-3 py-2 text-[11px] text-[var(--color-foreground)] leading-snug pointer-events-none`}>
+          {text}
+        </span>
+      )}
+    </span>
+  )
 }
 
 function TrainingDataPanel({ stats, onClear, workspacePath }: {
@@ -188,42 +207,51 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
     ;(globalThis as Record<string, unknown>).__agentdeskPrivacyMode = next
   }
 
-  async function clearTraining() {
-    if (!workspace) return
-    if (!confirm('Clear all training data? This cannot be undone.')) return
-    await bridge.training.clear(workspace.path)
-    setTrainingStats({ totalExamples: 0, totalSizeBytes: 0 })
-  }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="sm:max-w-lg max-h-[80vh] overflow-y-auto"
+        className="sm:max-w-3xl h-[85vh] p-0 overflow-hidden flex flex-col"
         onPointerDownOutside={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}
       >
-        <DialogHeader>
-          <DialogTitle>Settings</DialogTitle>
-        </DialogHeader>
+        <div className="flex flex-1 min-h-0">
 
-        {/* Tabs */}
-        <div className="flex gap-1 border-b border-[var(--color-border)] -mx-6 px-6 pb-0">
-          {(['keys', 'rag', 'ollama', 'appearance', 'privacy'] as Tab[]).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-3 py-1.5 text-sm font-medium border-b-2 transition-colors -mb-px flex items-center gap-1 ${
-                tab === t
-                  ? 'border-[var(--color-primary)] text-[var(--color-foreground)]'
-                  : 'border-transparent text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]'
-              }`}
-            >
-              {t === 'keys' ? 'API Keys' : t === 'rag' ? 'RAG Engine' : t === 'ollama' ? 'Ollama' : t === 'privacy' ? <><ShieldCheck className="w-3.5 h-3.5 text-green-500" />Privacy</> : 'Appearance'}
-            </button>
-          ))}
-        </div>
+          {/* Left nav */}
+          <div className="w-44 shrink-0 flex flex-col border-r border-[var(--color-border)] bg-[var(--color-muted)]/30 p-3 gap-0.5">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)] px-2 py-1.5">Settings</p>
+            {([
+              { id: 'keys', icon: KeyRound, label: 'API Keys', tip: 'Add and manage API keys for Anthropic, OpenAI, Gemini, Mistral, and Groq. Keys are encrypted on your machine.' },
+              { id: 'rag', icon: Database, label: 'RAG Engine', tip: 'AI-powered search over your workspace files. Indexes your code and docs so the agent can retrieve relevant context automatically.' },
+              { id: 'ollama', icon: Bot, label: 'Ollama', tip: 'Run local AI models on your Mac using Ollama. No API key needed — everything stays on your device.' },
+              { id: 'appearance', icon: Palette, label: 'Appearance', tip: 'Switch between light/dark/system theme and configure Save Chats to record conversations as a local dataset.' },
+              { id: 'privacy', icon: ShieldCheck, label: 'Privacy', tip: 'Control whether AI providers can use your data for training. Privacy Mode ON sends opt-out headers with every request.' },
+              { id: 'finetune', icon: Sparkles, label: 'Fine-Tune', tip: 'Use your saved conversations to train a custom AI model on OpenAI. Requires 10+ saved examples.' },
+            ] as { id: Tab; icon: ElementType; label: string; tip: string }[]).map(({ id, icon: Icon, label, tip }) => (
+              <div key={id} className="flex items-center gap-1">
+                <button
+                  onClick={() => setTab(id)}
+                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm transition-colors text-left flex-1 ${
+                    tab === id
+                      ? 'bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
+                      : 'text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="font-medium">{label}</span>
+                </button>
+                <InfoTip text={tip} direction="right" />
+              </div>
+            ))}
+            <div className="flex-1" />
+            <DialogClose className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)] transition-colors w-full mt-1">
+              <X className="w-4 h-4 shrink-0" />
+              <span className="font-medium">Close</span>
+            </DialogClose>
+          </div>
 
-        <div className="space-y-6 pt-2">
+          {/* Right content */}
+          <div className="flex-1 overflow-y-auto p-6">
+            <div className="space-y-6">
           {/* API Keys tab */}
           {tab === 'keys' && (
           <section>
@@ -280,12 +308,12 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                 </div>
               </div>
 
-              {/* Training data collection */}
+              {/* Save Chats */}
               <div className="border-t border-[var(--color-border)] pt-4">
                 <div className="flex items-center justify-between mb-2">
                   <div>
-                    <p className="text-sm font-medium">Training Data Collection</p>
-                    <p className="text-xs text-[var(--color-muted-foreground)]">Save chat exchanges as JSONL for fine-tuning</p>
+                    <p className="text-sm font-medium flex items-center gap-1.5">Save Chats <InfoTip text="Saves your conversations locally as a dataset in .agentdesk/training/. Useful for building your own fine-tuning data. Nothing is sent externally." /></p>
+                    <p className="text-xs text-[var(--color-muted-foreground)]">Records Q&amp;A pairs locally for building your own dataset</p>
                   </div>
                   <button
                     onClick={toggleTraining}
@@ -298,8 +326,8 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                     }`} />
                   </button>
                 </div>
-                {trainingStats && trainingStats.totalExamples > 0 && (
-                  <TrainingDataPanel stats={trainingStats} onClear={clearTraining} workspacePath={workspace?.path ?? null} />
+                {trainingStats && (
+                  <p className="text-xs text-[var(--color-muted-foreground)] mt-1">{trainingStats.totalExamples} examples saved · <button className="underline" onClick={() => setTab('finetune')}>Fine-Tune →</button></p>
                 )}
               </div>
             </section>
@@ -444,7 +472,74 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
 
             </section>
           )}
-        </div>
+
+          {/* Fine-Tune tab */}
+          {tab === 'finetune' && (
+            <section className="space-y-4">
+
+              {/* Steps */}
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { step: '1', label: 'Save Chats', desc: 'Turn on Save Chats in the sidebar', done: trainingEnabled },
+                  { step: '2', label: 'Collect Examples', desc: `${trainingStats?.totalExamples ?? 0} / 10 examples collected`, done: (trainingStats?.totalExamples ?? 0) >= 10 },
+                  { step: '3', label: 'Fine-Tune', desc: 'Upload & train your custom model', done: false },
+                ].map((s) => (
+                  <div key={s.step} className={`rounded-xl border px-3 py-3 text-center space-y-1 ${s.done ? 'border-green-500/40 bg-green-500/5' : 'border-[var(--color-border)] bg-[var(--color-muted)]/20'}`}>
+                    <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold mx-auto ${s.done ? 'bg-green-500 text-white' : 'bg-[var(--color-muted)] text-[var(--color-muted-foreground)]'}`}>
+                      {s.done ? '✓' : s.step}
+                    </div>
+                    <p className="text-xs font-semibold">{s.label}</p>
+                    <p className="text-[10px] text-[var(--color-muted-foreground)]">{s.desc}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Progress bar */}
+              {trainingStats && (
+                <div>
+                  <div className="flex items-center justify-between text-[10px] text-[var(--color-muted-foreground)] mb-1">
+                    <span>{trainingStats.totalExamples} examples</span>
+                    <span>{trainingStats.totalExamples >= 10 ? '✓ Ready' : `${10 - trainingStats.totalExamples} more needed`}</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-[var(--color-muted)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-green-500 transition-all"
+                      style={{ width: `${Math.min(100, (trainingStats.totalExamples / 10) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Fine-tune action */}
+              {trainingStats && trainingStats.totalExamples > 0 && (
+                <TrainingDataPanel stats={trainingStats} onClear={async () => {
+                  if (!workspace) return
+                  if (!confirm('Clear all saved chats? This cannot be undone.')) return
+                  await bridge.training.clear(workspace.path)
+                  setTrainingStats({ totalExamples: 0, totalSizeBytes: 0 })
+                }} workspacePath={workspace?.path ?? null} />
+              )}
+
+              {/* Empty state */}
+              {(!trainingStats || trainingStats.totalExamples === 0) && (
+                <div className="rounded-xl border border-dashed border-[var(--color-border)] px-4 py-6 text-center space-y-2">
+                  <p className="text-2xl">💬</p>
+                  <p className="text-sm font-medium">No saved chats yet</p>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">Turn on <strong>Save Chats</strong> in the sidebar, then chat with your agent to build up examples.</p>
+                  <button
+                    onClick={() => setTab('appearance')}
+                    className="mt-1 text-xs underline text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
+                  >
+                    Go to Appearance → Save Chats
+                  </button>
+                </div>
+              )}
+
+            </section>
+          )}
+            </div>{/* space-y-6 */}
+          </div>{/* flex-1 right content */}
+        </div>{/* flex h-full */}
       </DialogContent>
     </Dialog>
   )

@@ -1,5 +1,25 @@
 import { useState, useEffect } from 'react'
-import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap } from 'lucide-react'
+import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X } from 'lucide-react'
+
+function InfoTip({ text }: { text: string }) {
+  const [show, setShow] = useState(false)
+  return (
+    <span className="relative inline-flex">
+      <button
+        onMouseEnter={() => setShow(true)}
+        onMouseLeave={() => setShow(false)}
+        className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] transition-colors"
+      >
+        <Info className="w-3 h-3" />
+      </button>
+      {show && (
+        <span className="absolute bottom-5 left-1/2 -translate-x-1/2 z-50 w-52 rounded-lg bg-[var(--color-popover)] border border-[var(--color-border)] shadow-lg px-2.5 py-1.5 text-[10px] text-[var(--color-foreground)] leading-snug pointer-events-none">
+          {text}
+        </span>
+      )}
+    </span>
+  )
+}
 import { Button } from '../ui/button'
 import { AgentItem } from './AgentItem'
 import { NewAgentDialog } from './NewAgentDialog'
@@ -26,7 +46,7 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   const { agents, activeAgent, setActiveAgent, deleteAgent } = useAgentStore()
   const { workspace } = useWorkspaceStore()
   const { tree, loadTree } = useFileStore()
-  const { openWorkspace } = useWorkspace()
+  const { openWorkspace, closeWorkspace } = useWorkspace()
   const { config: ragConfig, isReady: ragReady, isStarting: ragStarting, port: ragPort, loadConfig: loadRagConfig, saveConfig: saveRagConfig, start: startRag, stop: stopRag } = useRagStore()
   const [newAgentOpen, setNewAgentOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -109,14 +129,23 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   return (
     <div className="w-52 shrink-0 flex flex-col border-r border-[var(--color-border)] bg-[var(--color-card)]">
       {/* Workspace name */}
-      <div className="px-3 py-3 border-b border-[var(--color-border)]">
+      <div className="px-3 py-3 border-b border-[var(--color-border)] flex items-center gap-1">
         <button
           onClick={() => openWorkspace()}
-          className="flex items-center gap-2 text-xs text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] transition-colors w-full truncate"
+          className="flex items-center gap-2 text-xs text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] transition-colors flex-1 min-w-0"
         >
           <FolderOpen className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">{workspace?.name ?? 'No workspace'}</span>
         </button>
+        {workspace && (
+          <button
+            onClick={closeWorkspace}
+            title="Close workspace"
+            className="shrink-0 p-0.5 rounded hover:bg-[var(--color-accent)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] transition-colors"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        )}
       </div>
 
       {/* Scrollable content: Agents + Files */}
@@ -198,6 +227,7 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
           <span className="text-xs flex-1 truncate">
             {ragStarting ? 'Starting...' : ragReady ? 'RAG Engine' : 'RAG Engine'}
           </span>
+          <InfoTip text="RAG Engine indexes your workspace files so the AI can search and retrieve relevant code or docs automatically during chat." />
           {ragStarting && <Loader2 className="w-3 h-3 text-blue-500 animate-spin shrink-0" />}
           <button
             onClick={handleRagToggle}
@@ -222,11 +252,12 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
         )}
       </div>
 
-      {/* Training toggle */}
+      {/* Save Chats toggle */}
       <div className="px-3 py-1.5 border-t border-[var(--color-border)]">
         <div className="flex items-center gap-2">
           <BookOpen className={cn('w-3.5 h-3.5 shrink-0', trainingEnabled ? 'text-purple-500' : 'text-[var(--color-muted-foreground)]')} />
-          <span className="text-xs flex-1">Training</span>
+          <span className="text-xs flex-1">Save Chats</span>
+          <InfoTip text="Saves your conversations locally as a dataset (.agentdesk/training/). Useful for building your own fine-tuning data. Nothing is sent externally." />
           <button
             onClick={handleTrainingToggle}
             className={cn(
@@ -244,6 +275,7 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
         <div className="flex items-center gap-2">
           <Zap className={cn('w-3.5 h-3.5 shrink-0', tokenSaverEnabled ? 'text-amber-500' : 'text-[var(--color-muted-foreground)]')} />
           <span className="text-xs flex-1">Token Saver</span>
+          <InfoTip text="Compresses context sent to the AI to reduce token usage and cost. Lite = light cleanup, Full = aggressive compression, Ultra = strip everything non-essential." />
           {tokenSaverEnabled && (
             <select
               value={tokenSaverLevel}
@@ -295,9 +327,12 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
         <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'admin' ? 'bg-[var(--color-accent)]' : ''}`} onClick={() => togglePanel('admin')}>
           <BarChart3 className="w-3.5 h-3.5" /> Dashboard
         </Button>
-        <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-xs" onClick={() => setSettingsOpen(true)}>
-          <Settings className="w-3.5 h-3.5" /> Settings
-        </Button>
+        <div className="flex items-center w-full">
+          <Button variant="ghost" size="sm" className="flex-1 justify-start gap-2 text-xs" onClick={() => setSettingsOpen(true)}>
+            <Settings className="w-3.5 h-3.5" /> Settings
+          </Button>
+          <InfoTip text="Configure API keys, RAG engine, Ollama models, appearance, privacy, and fine-tuning options." />
+        </div>
       </div>
 
       <NewAgentDialog open={newAgentOpen} onOpenChange={setNewAgentOpen} />
