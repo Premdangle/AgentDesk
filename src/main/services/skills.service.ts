@@ -195,13 +195,26 @@ function walkForSkillMd(dir: string, domain: string, results: LibrarySkill[]): v
           const id = slugify(entry)
           // Strip frontmatter to get body content
           const body = raw.replace(/^---\n[\s\S]*?\n---\n?/, '').trim()
+          // Include rule sub-files (e.g. rules/ folder) so AI summaries have full context
+          let fullContent = body
+          const rulesDir = join(fullPath, 'rules')
+          if (existsSync(rulesDir)) {
+            try {
+              const ruleFiles = readdirSync(rulesDir).filter(f => f.endsWith('.md')).sort()
+              for (const rf of ruleFiles) {
+                const ruleBody = readFileSync(join(rulesDir, rf), 'utf-8')
+                  .replace(/^---\n[\s\S]*?\n---\n?/, '').trim()
+                fullContent += `\n\n## ${rf.replace('.md', '')}\n\n${ruleBody}`
+              }
+            } catch { /* skip unreadable rule files */ }
+          }
           results.push({
             id,
             name,
             description: meta.description ?? '',
             domain,
             folderPath: fullPath,
-            content: body,
+            content: fullContent,
           })
         } else {
           // Recurse one more level (skills nested inside domain folders)
@@ -254,7 +267,19 @@ export function installFromLibrary(skillFolderPath: string, workspacePath: strin
   const icon = DOMAIN_ICON[domain] ?? 'Zap'
   const color = DOMAIN_COLOR[domain] ?? 'gray'
 
-  const content = raw.replace(/^---\n[\s\S]*?\n---\n?/, '')
+  let content = raw.replace(/^---\n[\s\S]*?\n---\n?/, '')
+  // Inline rule sub-files so the installed skill is self-contained
+  const rulesDir = join(skillFolderPath, 'rules')
+  if (existsSync(rulesDir)) {
+    try {
+      const ruleFiles = readdirSync(rulesDir).filter(f => f.endsWith('.md')).sort()
+      for (const ruleFile of ruleFiles) {
+        const ruleBody = readFileSync(join(rulesDir, ruleFile), 'utf-8')
+          .replace(/^---\n[\s\S]*?\n---\n?/, '').trim()
+        content += `\n\n## ${ruleFile.replace('.md', '')}\n\n${ruleBody}`
+      }
+    } catch { /* skip */ }
+  }
   const newFrontmatter = `---\nid: ${id}\nname: ${name}\ndescription: ${description}\nicon: ${icon}\ncolor: ${color}\n---\n\n`
 
   const dir = getCustomSkillsPath(workspacePath)
