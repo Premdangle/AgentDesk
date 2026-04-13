@@ -13,6 +13,7 @@ const DEFAULT_REPOS = [
   { url: 'https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering.git', name: 'agent-skills' },
   { url: 'https://github.com/coreyhaines31/marketingskills.git', name: 'marketing' },
   { url: 'https://github.com/PleasePrompto/notebooklm-skill.git', name: 'notebooklm-skill' },
+  { url: 'https://github.com/AgriciDaniel/claude-seo.git', name: 'seo' },
 ]
 
 const SKILL_ICONS: Record<string, typeof Zap> = {
@@ -53,6 +54,7 @@ const DOMAIN_LABEL: Record<string, string> = {
   'agent-skills': 'Context Engineering',
   'marketing': 'Marketing',
   'notebooklm': 'NotebookLM',
+  'seo': 'SEO',
 }
 
 interface LibrarySkill {

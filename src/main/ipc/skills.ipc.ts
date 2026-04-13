@@ -66,6 +66,14 @@ function syncSkillsToUserData(reposDir: string, skillsDir: string, log: (msg: st
     copyDir(notebooklmRepo, path.join(skillsDir, 'notebooklm', 'notebooklm-skill'))
     log(`Copied notebooklm-skill\n`)
   }
+
+  // --- claude-seo repo: copy skills/ subfolder as seo/ ---
+  const seoRepo = path.join(reposDir, 'seo')
+  const seoSubDir = path.join(seoRepo, 'skills')
+  if (fs.existsSync(seoSubDir)) {
+    copyDir(seoSubDir, path.join(skillsDir, 'seo'))
+    log(`Copied seo/ domain\n`)
+  }
 }
 
 export { SKILLS_LOG_CHANNEL }
