@@ -106,6 +106,38 @@
 
 **Why:** Users build domain-specific agents with curated system prompts and refined conversations. Exporting as JSONL lets them fine-tune a model on their own data without manual formatting.
 
+## 19. Skills Fetched at Runtime, Not Bundled
+
+**Decision:** Skill repos (claude-skills, agent-skills, marketing, etc.) are cloned from GitHub into `userData/skills-repos/` on first run. Only a small set of SEO skills are bundled in `resources/skills/`.
+
+**Why:** The six skill repos total ~24MB of markdown files that would bloat the app bundle, slow distribution, and go stale immediately after a release. Fetching at runtime means users always get the latest skills without an app update.
+
+**Trade-off:** First run requires internet access and git. The app falls back to whatever is in `resources/skills/` if no repos have been pulled yet. The library path is stored in `localStorage` as a global preference (not per-workspace) so it persists across all workspaces.
+
+## 20. Skills rules/ Inlining at Install Time
+
+**Decision:** When installing a skill from the library, all files in its `rules/` subfolder are inlined into the single installed `.md` file. The same inlining happens when browsing (for AI summary generation).
+
+**Why:** Skills like Remotion have 38 separate rule files with actual content. If only SKILL.md is copied, the agent gets only a high-level overview with broken relative links — no actionable rules. Inlining makes the installed skill self-contained: one file, full knowledge.
+
+**Trade-off:** Installed skills are larger files, but a skill's full content is what you want injected into the system prompt.
+
+## 21. AI Skill Summaries Use Active Agent's Provider
+
+**Decision:** The "expand" arrow on a library skill card streams an AI summary using the currently selected agent's provider adapter — including Ollama local models.
+
+**Why:** Users may not have a cloud API key. Using the active agent's configured provider means local-only setups still get AI summaries. The skill's full content (SKILL.md + all rules) is passed so the summary is accurate.
+
+**Trade-off:** Summary quality depends on the active model. Local 3B models produce shorter, less nuanced summaries than Claude Opus.
+
+## 22. webviewTag for OpenClaw Control UI
+
+**Decision:** The OpenClaw panel embeds the gateway's Control UI via an Electron `<webview>` tag rather than `<iframe>`.
+
+**Why:** The gateway serves its UI with `X-Frame-Options: DENY`, which blocks `<iframe>` embedding. Electron's `<webview>` bypasses this restriction because it runs in its own renderer process. Required `webviewTag: true` in BrowserWindow webPreferences.
+
+**Trade-off:** `<webview>` tags have slightly more overhead than `<iframe>` and the Electron team considers them legacy. Acceptable for a single embedded control panel.
+
 ## 18. Workspace Creation (Not Just Open)
 
 **Decision:** "Create Workspace" button in addition to "Open Folder."

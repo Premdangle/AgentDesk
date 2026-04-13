@@ -12,12 +12,19 @@ AgentDesk/
 ├── tsconfig.node.json               # Main process: CJS, Node types
 ├── tsconfig.web.json                # Renderer: ESM bundler, DOM types
 │
+├── resources/
+│   ├── skills/                      # Bundled skills shipped with app
+│   │   ├── code-review.md           # Built-in skill files (committed)
+│   │   ├── tdd.md / debug.md / ...  # Other built-in skills
+│   │   └── seo/                     # Bundled SEO skills domain (19 skills)
+│   └── icon.icns
+│
 ├── src/
 │   ├── shared/
-│   │   └── ipc-channels.ts          # All ~190 IPC channel names
+│   │   └── ipc-channels.ts          # All IPC channel names (~200 channels)
 │   │
 │   ├── main/                        ── ELECTRON MAIN PROCESS ──
-│   │   ├── index.ts                 # BrowserWindow, lifecycle, scheduler, cleanup
+│   │   ├── index.ts                 # BrowserWindow (webviewTag: true), lifecycle, scheduler, cleanup
 │   │   ├── preload/
 │   │   │   └── index.ts             # contextBridge → window.electron
 │   │   ├── ipc/
@@ -49,7 +56,9 @@ AgentDesk/
 │   │   │   ├── tasks.ipc.ts         # background task queue
 │   │   │   ├── schedules.ipc.ts     # recurring scheduled tasks
 │   │   │   ├── triggers.ipc.ts      # file watcher trigger rules
-│   │   │   └── n8n.ipc.ts           # n8n workflow automation
+│   │   │   ├── skills.ipc.ts        # skills library: browse, install, bundled path, update repos
+│   │   │   ├── n8n.ipc.ts           # n8n workflow automation
+│   │   │   └── openclaw.ipc.ts      # OpenClaw gateway: status, install, start/stop, log streaming
 │   │   └── services/
 │   │       ├── workspace.service.ts  # init, config, recent, global context
 │   │       ├── agent.service.ts      # CRUD, history, per-agent context
@@ -59,7 +68,7 @@ AgentDesk/
 │   │       ├── pdf.service.ts        # pdf-parse
 │   │       ├── indexer.service.ts    # walk + OCR + PDF → files.json
 │   │       ├── watcher.service.ts    # chokidar → FILE_CHANGED + trigger rules
-│   │       ├── terminal.service.ts   # exec with $SHELL detection + sudo variant
+│   │       ├── terminal.service.ts   # exec with $SHELL detection + sudo variant (300s timeout)
 │   │       ├── scraper.service.ts    # single page + deep crawl
 │   │       ├── export.service.ts     # MD/HTML/JSONL/bundle generators
 │   │       ├── git.service.ts        # read-only git ops
@@ -77,13 +86,15 @@ AgentDesk/
 │   │       ├── customTools.service.ts # .agentdesk/tools/ executor
 │   │       ├── integration.service.ts # .agentdesk/integrations.json
 │   │       ├── plugins.service.ts    # .agentdesk/plugins/ manifest loader
-│   │       └── n8nBackend.service.ts # n8n install/start/stop + workflow/execution API
+│   │       ├── skills.service.ts     # browse library, install (with rules/ inlining), bundled path
+│   │       ├── n8nBackend.service.ts # n8n install/start/stop + workflow/execution API
+│   │       └── openclaw.service.ts   # OpenClaw CLI detection, gateway start/stop, install, config reader
 │   │
 │   └── renderer/                    ── REACT RENDERER ──
 │       ├── index.html / main.tsx / App.tsx / index.css
 │       ├── bridge/
-│       │   └── electron.ts           # Typed IPC wrapper (all domains)
-│       ├── providers/                # 5 AI streaming adapters
+│       │   └── electron.ts           # Typed IPC wrapper (all domains incl. openclaw + skills)
+│       ├── providers/                # 6 AI adapters (5 cloud + Ollama)
 │       ├── services/
 │       │   ├── agentTools.ts         # 21 tool definitions + executor (incl. 3 n8n tools)
 │       │   ├── toolCaller.ts         # multi-provider tool calling
@@ -93,7 +104,7 @@ AgentDesk/
 │       │   ├── structuredOutput.ts   # provider JSON output modes
 │       │   └── vectordb/             # chroma, pinecone, qdrant, weaviate
 │       ├── constants/
-│       │   ├── providers.ts          # 5 providers with models
+│       │   ├── providers.ts          # 5 cloud providers with models
 │       │   └── promptTemplates.ts    # 8 agent templates
 │       ├── lib/
 │       │   ├── utils.ts              # cn(), generateId()
@@ -118,7 +129,9 @@ AgentDesk/
 │       └── components/
 │           ├── ui/                   # button, input, textarea, select, dialog, scroll-area
 │           ├── layout/               # AppLayout, TitleBar
-│           ├── sidebar/              # Sidebar, AgentItem, NewAgentDialog
+│           ├── sidebar/              # Sidebar (with OpenClaw + n8n footer buttons), AgentItem, NewAgentDialog
+│           ├── openclaw/
+│           │   └── OpenClawPanel.tsx # Full-screen gateway panel: install, start/stop, webview UI, live logs
 │           ├── chat/
 │           │   ├── ChatWindow.tsx     # header + modes + context + export + Ollama dropdown
 │           │   ├── ChatInput.tsx      # input + slash commands + auto-RAG + mode hints
@@ -144,6 +157,7 @@ AgentDesk/
 │           │   └── WorkspaceWelcome.tsx  # open + create + recent mgmt
 │           └── settings/
 │               ├── SettingsSheet.tsx     # tabbed: Keys, RAG Engine, Ollama, n8n, Appearance
+│               ├── SkillsPanel.tsx       # Library tab: global path, GitHub fetch, AI summaries, install
 │               ├── VectorDbSettings.tsx
 │               ├── OllamaSettings.tsx    # install, catalog, coding agents, custom models
 │               └── N8nPanel.tsx          # n8n mode selector, install log, start/stop, workflows, executions
@@ -172,7 +186,8 @@ AgentDesk/
 │  └── FILE_CHANGED, INDEX_UPDATED,               │
 │      TASK_STATUS, TRIGGER_FIRED,                │
 │      SYNC_STATUS_CHANGED, SYNC_PRESENCE,        │
-│      SYNC_EVENT                                 │
+│      SYNC_EVENT, OPENCLAW_LOG,                  │
+│      skills:updateLog                           │
 └─────────────────────────────────────────────────┘
 ```
 
@@ -225,9 +240,63 @@ Every message (all modes) gets context injected via `applyBudget()`:
 5. Pinned files            (from file browser)
 6. RAG retrieved chunks    (if backend running + connected)
 7. Design system           (active DESIGN.md file, /design command) → <design_system>
+8. Skills prompt           (.agentdesk/skills/*.md enabled skills) → injected into system prompt
 
 All resolved in parallel via Promise.all().
 Token budget applied per model's context window via contextBudget.ts.
+```
+
+## Data Flow: Skills Library
+
+```text
+Library tab opens → SkillsPanel mounts
+  │
+  ├── localStorage has 'skillsLibraryPath'?
+  │    ├── YES → loadLibrary(savedPath) → bridge.skills.browseLibrary()
+  │    └── NO  → bridge.skills.getBundledPath()
+  │               ├── userData/skills exists? → use it
+  │               ├── else packaged app? → process.resourcesPath/skills
+  │               └── else dev? → app.getAppPath()/resources/skills
+  │                    └── browseLibrary() returns 0 results?
+  │                         └── autoFetchRepos() → clone/pull all repos → syncSkillsToUserData()
+  │
+  ├── "Update from GitHub" button
+  │    └── bridge.skills.updateRepos(repos)
+  │         ├── git clone/pull each repo → userData/skills-repos/{name}/
+  │         ├── Streams progress via skills:updateLog push events
+  │         └── syncSkillsToUserData() → copies skill domains → userData/skills/
+  │
+  └── Skill card arrow clicked
+       └── Active agent's provider.streamChat() → 2-3 sentence AI summary
+            (uses empty apiKey for local providers like Ollama)
+```
+
+## Data Flow: OpenClaw Gateway
+
+```text
+Sidebar Radio icon → OpenClawPanel (full-screen)
+  │
+  ├── On mount: bridge.openclaw.status()
+  │    ├── checkInstalled() → which openclaw
+  │    ├── checkNode() → node version
+  │    ├── isRunning() → process alive check
+  │    └── getGatewayUrl() → reads ~/.openclaw/openclaw.json (port + auth token)
+  │
+  ├── Not installed flow:
+  │    ├── Show Node.js ✓/✗ checklist
+  │    ├── Password input → bridge.openclaw.install(password)
+  │    │    └── echo password | sudo -S npm install -g openclaw
+  │    └── Streams output via OPENCLAW_LOG push events
+  │
+  ├── Installed + not running:
+  │    └── "Start Gateway" → bridge.openclaw.start()
+  │         └── spawn openclaw gateway --allow-unconfigured
+  │              └── Streams stdout/stderr via OPENCLAW_LOG
+  │
+  └── Running:
+       ├── Tabs: Control UI | Logs
+       ├── Control UI: <webview> src={gatewayUrl?token=...} (bypasses X-Frame-Options)
+       └── Stop → bridge.openclaw.stop() → SIGTERM
 ```
 
 ## Data Flow: Web Scraping
@@ -328,6 +397,7 @@ Get:  config.json → same key derivation → AES-256-GCM decrypt → plaintext
 - **Shell detection** — uses `$SHELL` env var (fallback `/bin/bash`), not hardcoded
 - **Security policies** — per-workspace extension whitelist/blacklist, prohibited command regex, max terminal timeout
 - **Audit log** — append-only NDJSON; all sensitive actions logged with actor, action, resource, result
+- **Password handling** — sudo commands use `echo password | sudo -S`; password never stored
 
 ## Workspace Data Schema
 
@@ -349,6 +419,8 @@ my-project/
 │   │   ├── code-reviewer-memory.json # Persistent memory (facts/summaries/preferences)
 │   │   ├── docs-writer.json
 │   │   └── docs-writer-context/
+│   ├── skills/
+│   │   └── {id}.md                  # Installed skills (SKILL.md body + inlined rules/)
 │   ├── index/
 │   │   ├── files.json               # File index with OCR/PDF text cache
 │   │   └── search.json              # Full-text TF-IDF inverted index
@@ -365,6 +437,28 @@ my-project/
 │   └── n8n-config.json              # n8n mode, server URL, API key (per-workspace)
 ├── src/ ...
 └── README.md
+```
+
+### Global App Data (userData)
+
+```text
+~/Library/Application Support/AgentDesk/
+├── skills/                          # Fetched skills library (from GitHub repos)
+│   ├── skills/                      # anthropics/skills → Specialty Skills
+│   ├── claude-skills/               # alirezarezvani/claude-skills → domain folders
+│   ├── engineering-team/ ...        # (engineering, business-growth, finance, etc.)
+│   ├── agent-skills/                # muratcankoylan/Agent-Skills → Context Engineering
+│   ├── marketing/                   # coreyhaines31/marketingskills
+│   ├── notebooklm/                  # PleasePrompto/notebooklm-skill
+│   └── seo/                         # AgriciDaniel/claude-seo
+├── skills-repos/                    # Raw git clones (for update/pull)
+│   ├── skills/
+│   ├── claude-skills/
+│   ├── agent-skills/
+│   ├── marketing/
+│   ├── notebooklm-skill/
+│   └── seo/
+└── n8n-server/                      # Local n8n installation
 ```
 
 ## Layout
@@ -387,11 +481,14 @@ my-project/
 │      │ buttons│                │──┤ [Context panel]           │
 │ Sett.│ + ctx  │                │  │ Workspace | Agent tabs    │
 │      │ menu   │                │  │ Files + URL scraper       │
-│      │        │                │─────────────────────────────│
-│      │        │                │ [pinned chips]               │
+│ n8n  │        │                │─────────────────────────────│
+│ OClaw│        │                │ [pinned chips]               │
 │      │        │                │ [textarea    ] [Send]        │
 │      │        │                │ mode hint / RAG active       │
 └──────┴────────┴────────────────┴─────────────────────────────┘
+
+Full-screen panels (replace chat area):
+  - OpenClaw Gateway (Radio icon in sidebar footer)
 ```
 
 ## Build Output
