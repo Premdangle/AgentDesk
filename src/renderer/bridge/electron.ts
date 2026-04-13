@@ -163,6 +163,7 @@ export const bridge = {
     start: (workspacePath: string, port?: number) => invoke<number>(IPC.RAG_START, { workspacePath, port }),
     stop: () => invoke<void>(IPC.RAG_STOP),
     status: () => invoke<{ running: boolean; port: number | null; baseUrl: string | null }>(IPC.RAG_STATUS),
+    installChromaDb: () => invoke<boolean>(IPC.RAG_INSTALL_CHROMADB),
   },
 
   sync: {
@@ -400,6 +401,8 @@ export const bridge = {
       window.electron.on(IPC.TASK_STATUS, listener as (...args: unknown[]) => void),
     n8nInstallProgress: (listener: (msg: string) => void) =>
       window.electron.on('n8n:installProgress', listener as (...args: unknown[]) => void),
+    chromaDbInstallProgress: (listener: (msg: string) => void) =>
+      window.electron.on('rag:chromaDbInstallProgress', listener as (...args: unknown[]) => void),
     triggerFired: (listener: (payload: { triggerId: string; triggerName: string; agentName: string; prompt: string; relPath: string; eventType: string }) => void) =>
       window.electron.on(IPC.TRIGGER_FIRED, listener as (...args: unknown[]) => void),
     syncStatusChanged: (listener: (payload: { status: string }) => void) =>

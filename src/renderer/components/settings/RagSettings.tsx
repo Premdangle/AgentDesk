@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { Loader2, RefreshCw, Plus, Trash2, CheckCircle2, XCircle, AlertTriangle, Database, Globe, Lock, ExternalLink } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { Loader2, RefreshCw, Plus, Trash2, CheckCircle2, XCircle, AlertTriangle, Database, Globe, Lock, ExternalLink, Download } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { SudoDialog } from '../ui/SudoDialog'
@@ -115,6 +115,12 @@ export function RagSettings() {
   const [pythonInstalling, setPythonInstalling] = useState(false)
   const [pythonInstallLog, setPythonInstallLog] = useState('')
 
+  // ChromaDB install state
+  const [showChromaConfirm, setShowChromaConfirm] = useState(false)
+  const [chromaInstalling, setChromaInstalling] = useState(false)
+  const [chromaLog, setChromaLog] = useState<string[]>([])
+  const chromaLogRef = useRef<HTMLDivElement>(null)
+
   useEffect(() => {
     if (workspace) { loadConfig(workspace.path); checkPreflight() }
   }, [workspace, loadConfig, checkPreflight])
@@ -176,6 +182,25 @@ export function RagSettings() {
     setPythonInstalling(false)
   }
 
+  async function handleInstallChromaDb() {
+    setShowChromaConfirm(false)
+    setChromaInstalling(true)
+    setChromaLog([])
+
+    const unsub = bridge.on.chromaDbInstallProgress((msg: string) => {
+      setChromaLog((prev) => [...prev, msg])
+      if (chromaLogRef.current) chromaLogRef.current.scrollTop = chromaLogRef.current.scrollHeight
+    })
+
+    try {
+      await bridge.rag.installChromaDb()
+      await checkPreflight()
+    } finally {
+      setChromaInstalling(false)
+      if (typeof unsub === 'function') unsub()
+    }
+  }
+
   async function handleToggle() {
     if (!workspace) return
     if (config.enabled) {
@@ -203,6 +228,35 @@ export function RagSettings() {
         timeoutMs={600000}
         onResult={handlePythonInstallResult}
       />
+
+      {/* ChromaDB install confirmation dialog */}
+      {showChromaConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="bg-(--color-card) border border-(--color-border) rounded-xl shadow-xl p-5 w-80 space-y-3">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-orange-500 shrink-0" />
+              <p className="text-sm font-semibold">Install ChromaDB?</p>
+            </div>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              This will download and install ChromaDB and its dependencies into the RAG Engine's Python environment.
+            </p>
+            <ul className="text-[11px] text-muted-foreground space-y-1 list-disc list-inside">
+              <li>Download size: ~150–300 MB</li>
+              <li>Installed in the app data folder</li>
+              <li>Required for local vector search</li>
+              <li>Takes 3–8 minutes on first run</li>
+            </ul>
+            <div className="flex gap-2 pt-1">
+              <Button size="sm" onClick={handleInstallChromaDb} className="flex-1 bg-orange-500 hover:bg-orange-600 text-white border-0 gap-1">
+                <Download className="w-3 h-3" /> Download &amp; Install
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setShowChromaConfirm(false)} className="flex-1">
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── System Check — always visible ──────────────────────────── */}
       <div className="rounded-lg border border-[var(--color-border)] p-3 space-y-2 text-xs">
@@ -249,6 +303,36 @@ export function RagSettings() {
               {preflight.depsInstalled ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500 shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 text-yellow-500 shrink-0" />}
               <span>{preflight.depsInstalled ? 'Dependencies installed' : 'Will install when you enable RAG (~2 min)'}</span>
             </div>
+
+            {/* ChromaDB */}
+            <div className="flex items-center gap-2">
+              {(preflight as { chromadbInstalled?: boolean }).chromadbInstalled
+                ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500 shrink-0" />
+                : <XCircle className="w-3.5 h-3.5 text-orange-500 shrink-0" />}
+              <span className="flex-1">
+                {(preflight as { chromadbInstalled?: boolean }).chromadbInstalled ? 'ChromaDB installed' : 'ChromaDB not installed'}
+              </span>
+              {!(preflight as { chromadbInstalled?: boolean }).chromadbInstalled && !chromaInstalling && preflight.pythonFound && (
+                <Button size="sm" onClick={() => setShowChromaConfirm(true)} className="h-6 text-[10px] px-2 gap-1 bg-orange-500 hover:bg-orange-600 text-white border-0">
+                  <Download className="w-2.5 h-2.5" /> Install ChromaDB
+                </Button>
+              )}
+              {chromaInstalling && <span className="flex items-center gap-1 text-blue-500 text-[10px]"><Loader2 className="w-3 h-3 animate-spin" /> Installing…</span>}
+            </div>
+
+            {/* ChromaDB install log */}
+            {chromaLog.length > 0 && (
+              <div
+                ref={chromaLogRef}
+                className="bg-(--color-muted) rounded-md p-2 h-24 overflow-y-auto text-[10px] font-mono space-y-0.5"
+              >
+                {chromaLog.map((line, i) => (
+                  <div key={i} className={cn(
+                    line.startsWith('✓') ? 'text-green-500' : line.startsWith('❌') ? 'text-red-500' : 'text-muted-foreground'
+                  )}>{line}</div>
+                ))}
+              </div>
+            )}
 
             {/* Install log — auto-scroll to bottom, only show last few lines */}
             {pythonInstallLog && (

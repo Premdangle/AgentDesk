@@ -337,9 +337,9 @@ export function isRunning(): boolean {
 /**
  * Get detailed preflight status for the UI.
  */
-let _preflightStatusCache: { pythonFound: boolean; pythonVersion: string; venvReady: boolean; depsInstalled: boolean } | null = null
+let _preflightStatusCache: { pythonFound: boolean; pythonVersion: string; venvReady: boolean; depsInstalled: boolean; chromadbInstalled: boolean } | null = null
 
-export function getPreflightStatus(): { pythonFound: boolean; pythonVersion: string; venvReady: boolean; depsInstalled: boolean } {
+export function getPreflightStatus(): { pythonFound: boolean; pythonVersion: string; venvReady: boolean; depsInstalled: boolean; chromadbInstalled: boolean } {
   // Return cached result — venv/dep status doesn't change during a session
   if (_preflightStatusCache) return _preflightStatusCache
 
@@ -352,14 +352,105 @@ export function getPreflightStatus(): { pythonFound: boolean; pythonVersion: str
   }
   const venvReady = fs.existsSync(getVenvPython())
   let depsInstalled = false
+  let chromadbInstalled = false
   if (venvReady) {
     try {
       execSync(`"${getVenvPython()}" -c "import uvicorn, fastapi, chromadb"`, { cwd: getBackendDir(), timeout: 10_000, stdio: 'pipe' })
       depsInstalled = true
+      chromadbInstalled = true
     } catch { /* not installed */ }
+    // Check chromadb specifically even if other deps are missing
+    if (!chromadbInstalled) {
+      try {
+        execSync(`"${getVenvPython()}" -c "import chromadb"`, { cwd: getBackendDir(), timeout: 10_000, stdio: 'pipe' })
+        chromadbInstalled = true
+      } catch { /* not installed */ }
+    }
   }
-  _preflightStatusCache = { pythonFound: systemPython !== null, pythonVersion, venvReady, depsInstalled }
+  _preflightStatusCache = { pythonFound: systemPython !== null, pythonVersion, venvReady, depsInstalled, chromadbInstalled }
   return _preflightStatusCache
+}
+
+/**
+ * Install ChromaDB (and all RAG deps) into the venv, streaming progress via callback.
+ */
+export async function installChromaDb(onProgress: (msg: string) => void): Promise<boolean> {
+  const systemPython = findSystemPython()
+  if (!systemPython) {
+    onProgress('❌ Python 3.10+ not found. Install Python first.')
+    return false
+  }
+  onProgress(`✓ Python found: ${systemPython}`)
+
+  const backendDir = getBackendDir()
+  const venvDir = path.join(backendDir, 'venv')
+  const venvPython = getVenvPython()
+
+  if (!fs.existsSync(backendDir)) fs.mkdirSync(backendDir, { recursive: true })
+
+  // Create venv if needed
+  if (!fs.existsSync(venvPython)) {
+    onProgress('Creating Python virtual environment…')
+    try {
+      execSync(`${systemPython} -m venv "${venvDir}"`, { cwd: backendDir, timeout: 30_000, stdio: 'pipe' })
+      onProgress('✓ Virtual environment created')
+    } catch (err) {
+      onProgress(`❌ Failed to create venv: ${err instanceof Error ? err.message : err}`)
+      return false
+    }
+  } else {
+    onProgress('✓ Virtual environment ready')
+  }
+
+  onProgress('Upgrading pip…')
+  try {
+    execSync(`"${venvPython}" -m pip install --quiet --upgrade pip`, { cwd: backendDir, timeout: 60_000, stdio: 'pipe' })
+    onProgress('✓ pip up to date')
+  } catch { /* ok, non-fatal */ }
+
+  const deps = [
+    'fastapi>=0.115.0',
+    'uvicorn[standard]>=0.30.0',
+    'chromadb>=0.5.0',
+    'sentence-transformers>=3.0.0',
+    'rank-bm25>=0.2.2',
+    'httpx>=0.27.0',
+    'pydantic>=2.0',
+    'numpy>=1.26.0',
+  ]
+
+  onProgress(`Installing ChromaDB and dependencies (this may take 3–8 minutes)…`)
+
+  return new Promise((resolve) => {
+    const { spawn } = require('node:child_process') as typeof import('node:child_process')
+    const proc = spawn(venvPython, ['-m', 'pip', 'install', '--progress-bar', 'off', ...deps], {
+      cwd: backendDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+
+    proc.stdout?.on('data', (d: Buffer) => {
+      const line = d.toString().trim()
+      if (line) onProgress(line)
+    })
+    proc.stderr?.on('data', (d: Buffer) => {
+      const line = d.toString().trim()
+      if (line && !line.startsWith('WARNING')) onProgress(line)
+    })
+    proc.on('close', (code: number | null) => {
+      clearPreflightCache()
+      if (code === 0) {
+        onProgress('✓ ChromaDB installed successfully!')
+        resolve(true)
+      } else {
+        onProgress(`❌ Installation failed (exit code ${code})`)
+        resolve(false)
+      }
+    })
+    proc.on('error', (err: Error) => {
+      onProgress(`❌ ${err.message}`)
+      resolve(false)
+    })
+  })
 }
 
 /** Clear preflight cache — call after installing deps so next check is fresh */

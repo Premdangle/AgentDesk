@@ -98,6 +98,7 @@ export const IPC = {
   RAG_START: 'rag:start',
   RAG_STOP: 'rag:stop',
   RAG_STATUS: 'rag:status',
+  RAG_INSTALL_CHROMADB: 'rag:installChromaDb',
 
   // Sync / Collaboration
   SYNC_CONNECT: 'sync:connect',

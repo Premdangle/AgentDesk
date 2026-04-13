@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { ipcMain, BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc-channels'
 import * as ragBackend from '../services/ragBackend.service'
 
@@ -29,6 +29,19 @@ export function registerRagIpc(): void {
       baseUrl: ragBackend.getBaseUrl(),
       pythonAvailable: ragBackend.isPythonAvailable(),
       preflight: ragBackend.getPreflightStatus(),
+    }
+  })
+
+  ipcMain.handle(IPC.RAG_INSTALL_CHROMADB, async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    try {
+      const ok = await ragBackend.installChromaDb((msg) => {
+        win?.webContents.send('rag:chromaDbInstallProgress', msg)
+      })
+      return ok
+    } catch (err) {
+      win?.webContents.send('rag:chromaDbInstallProgress', `❌ ${err instanceof Error ? err.message : err}`)
+      return false
     }
   })
 }
