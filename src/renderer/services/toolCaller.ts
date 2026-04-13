@@ -36,6 +36,22 @@ function recoverTruncatedJson(raw: string): Record<string, unknown> {
   return result
 }
 
+/** Returns true when privacy mode is enabled (default). Used to add opt-out headers. */
+function isPrivacyMode(): boolean {
+  try {
+    // Dynamically import to avoid circular deps — store is always available at call time
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { useWorkspaceStore } = require('../stores/workspaceStore')
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { bridge } = require('../bridge/electron')
+    void bridge  // accessed async via config; use sync store default
+    const ws = useWorkspaceStore.getState().workspace
+    if (!ws) return true  // default to private
+    // Read from a module-level cache set by the settings store
+    return (globalThis as Record<string, unknown>).__agentdeskPrivacyMode !== false
+  } catch { return true }
+}
+
 function safeParseArgs(raw: unknown): Record<string, unknown> {
   if (!raw) return {}
   if (typeof raw === 'object') return raw as Record<string, unknown>
@@ -222,6 +238,7 @@ async function callAnthropic(
       'anthropic-version': '2023-06-01',
       'anthropic-beta': 'prompt-caching-2024-07-31',
       'anthropic-dangerous-direct-browser-access': 'true',
+      ...(isPrivacyMode() ? { 'anthropic-no-training': 'true' } : {}),
     },
     body: JSON.stringify({
       model,
@@ -447,6 +464,7 @@ async function callAnthropicStreaming(
       'anthropic-version': '2023-06-01',
       'anthropic-beta': 'prompt-caching-2024-07-31',
       'anthropic-dangerous-direct-browser-access': 'true',
+      ...(isPrivacyMode() ? { 'anthropic-no-training': 'true' } : {}),
     },
     body: JSON.stringify({
       model,

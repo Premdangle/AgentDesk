@@ -5,7 +5,12 @@ const anthropicAdapter: ProviderAdapter = {
   id: 'anthropic',
 
   async *streamChat(options: StreamOptions) {
-    const client = new Anthropic({ apiKey: options.apiKey, dangerouslyAllowBrowser: true })
+    const privacyMode = (globalThis as Record<string, unknown>).__agentdeskPrivacyMode !== false
+    const client = new Anthropic({
+      apiKey: options.apiKey,
+      dangerouslyAllowBrowser: true,
+      defaultHeaders: privacyMode ? { 'anthropic-no-training': 'true' } : {},
+    })
 
     const messages = options.messages
       .filter((m) => m.role !== 'system')

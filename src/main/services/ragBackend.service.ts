@@ -16,6 +16,7 @@ let configuredPort = 0  // 0 = auto
 let restartCount = 0
 let isShuttingDown = false
 let _pythonPath: string | null = null  // Cached resolved python (venv or system)
+let _systemPythonCache: { value: string | null; checked: boolean } = { value: null, checked: false }
 
 const MAX_RESTARTS = 3
 const PORT_POLL_INTERVAL = 100 // ms
@@ -47,44 +48,36 @@ function getVenvPython(): string {
  * Checks Homebrew paths, versioned binaries, and standard locations.
  */
 function findSystemPython(): string | null {
+  // Return cached result — no need to re-scan on every call
+  if (_systemPythonCache.checked) return _systemPythonCache.value
+
   const candidates = [
-    // Homebrew Apple Silicon
     '/opt/homebrew/bin/python3.12',
     '/opt/homebrew/bin/python3.13',
     '/opt/homebrew/bin/python3.14',
     '/opt/homebrew/bin/python3.11',
     '/opt/homebrew/bin/python3.10',
     '/opt/homebrew/bin/python3',
-    // Homebrew Intel
     '/usr/local/bin/python3.12',
     '/usr/local/bin/python3.13',
     '/usr/local/bin/python3.14',
     '/usr/local/bin/python3.11',
     '/usr/local/bin/python3.10',
     '/usr/local/bin/python3',
-    // System / PATH
-    'python3.12',
-    'python3.13',
-    'python3.14',
-    'python3.11',
-    'python3.10',
-    'python3',
-    'python',
+    'python3.12', 'python3.13', 'python3.14', 'python3.11', 'python3.10', 'python3', 'python',
   ]
   for (const cmd of candidates) {
     try {
       const version = execSync(`${cmd} --version 2>&1`, { encoding: 'utf-8', timeout: 5000 }).trim()
       const match = version.match(/Python (\d+)\.(\d+)/)
-      if (match) {
-        const major = parseInt(match[1], 10)
-        const minor = parseInt(match[2], 10)
-        if (major === 3 && minor >= 10) {
-          console.log(`[rag-backend] Found ${version} at ${cmd}`)
-          return cmd
-        }
+      if (match && parseInt(match[1], 10) === 3 && parseInt(match[2], 10) >= 10) {
+        console.log(`[rag-backend] Found ${version} at ${cmd}`)
+        _systemPythonCache = { value: cmd, checked: true }
+        return cmd
       }
     } catch { /* not found */ }
   }
+  _systemPythonCache = { value: null, checked: true }
   return null
 }
 
@@ -137,6 +130,7 @@ function ensureVenvAndDeps(): string {
     execSync(`"${venvPython}" -m pip install --quiet --upgrade pip`, { cwd: backendDir, timeout: 60_000, stdio: 'pipe' })
     execSync(`"${venvPython}" -m pip install --quiet ${deps.map((d) => `"${d}"`).join(' ')}`, { cwd: backendDir, timeout: 600_000, stdio: 'pipe' })
     console.log('[rag-backend] Dependencies installed')
+    _preflightStatusCache = null  // invalidate so next status check reflects installed deps
   }
 
   return venvPython
@@ -343,7 +337,12 @@ export function isRunning(): boolean {
 /**
  * Get detailed preflight status for the UI.
  */
+let _preflightStatusCache: { pythonFound: boolean; pythonVersion: string; venvReady: boolean; depsInstalled: boolean } | null = null
+
 export function getPreflightStatus(): { pythonFound: boolean; pythonVersion: string; venvReady: boolean; depsInstalled: boolean } {
+  // Return cached result — venv/dep status doesn't change during a session
+  if (_preflightStatusCache) return _preflightStatusCache
+
   const systemPython = findSystemPython()
   let pythonVersion = ''
   if (systemPython) {
@@ -359,7 +358,14 @@ export function getPreflightStatus(): { pythonFound: boolean; pythonVersion: str
       depsInstalled = true
     } catch { /* not installed */ }
   }
-  return { pythonFound: systemPython !== null, pythonVersion, venvReady, depsInstalled }
+  _preflightStatusCache = { pythonFound: systemPython !== null, pythonVersion, venvReady, depsInstalled }
+  return _preflightStatusCache
+}
+
+/** Clear preflight cache — call after installing deps so next check is fresh */
+export function clearPreflightCache(): void {
+  _systemPythonCache = { value: null, checked: false }
+  _preflightStatusCache = null
 }
 
 /**

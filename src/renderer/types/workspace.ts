@@ -27,4 +27,8 @@ export interface WorkspaceConfig {
   cryptoSalt: string
   apiKeys: Record<string, ApiKeyEntry>
   settings: WorkspaceSettings
+  privacyMode?: boolean
+  trainingEnabled?: boolean
+  tokenSaverEnabled?: boolean
+  tokenSaverLevel?: string
 }

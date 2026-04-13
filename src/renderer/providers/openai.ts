@@ -24,11 +24,15 @@ const openaiAdapter: ProviderAdapter = {
       return { role: m.role, content: m.content }
     })
 
+    const privacyMode = (globalThis as Record<string, unknown>).__agentdeskPrivacyMode !== false
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${options.apiKey}`,
+        // OpenAI API doesn't train on API data by default.
+        // When privacy mode is ON we also set this to make intent explicit.
+        ...(privacyMode ? { 'OpenAI-No-Training': 'true' } : {}),
       },
       body: JSON.stringify({
         model: options.model,

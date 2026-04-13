@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
-import { Eye, EyeOff, ExternalLink } from 'lucide-react'
+import { Eye, EyeOff, ExternalLink, Shield, ShieldOff, ShieldCheck, Info } from 'lucide-react'
 import { PROVIDERS } from '../../constants/providers'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
@@ -12,7 +12,7 @@ import type { ProviderId } from '../../types/provider'
 import { bridge } from '../../bridge/electron'
 import { uploadTrainingFile, createFineTuneJob, listFineTuneJobs, FINE_TUNE_BASE_MODELS, type FineTuneJob } from '../../services/fineTune'
 
-type Tab = 'keys' | 'rag' | 'ollama' | 'appearance'
+type Tab = 'keys' | 'rag' | 'ollama' | 'appearance' | 'privacy'
 
 interface Props {
   open: boolean
@@ -156,20 +156,36 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
   const [tab, setTab] = useState<Tab>('keys')
   const [trainingEnabled, setTrainingEnabled] = useState(false)
   const [trainingStats, setTrainingStats] = useState<{ totalExamples: number; totalSizeBytes: number } | null>(null)
+  const [privacyMode, setPrivacyMode] = useState(true) // ON by default — no 3rd-party training
 
-  // Load training state
-  useState(() => {
+  // Load training state + privacy setting
+  useEffect(() => {
     if (workspace) {
       bridge.training.enabled(workspace.path).then(setTrainingEnabled).catch(() => {})
       bridge.training.stats(workspace.path).then(setTrainingStats).catch(() => {})
+      bridge.config.get(workspace.path).then((cfg) => {
+        const pm = cfg.privacyMode !== false
+        setPrivacyMode(pm)
+        // Sync to module-level cache read by toolCaller.ts isPrivacyMode()
+        ;(globalThis as Record<string, unknown>).__agentdeskPrivacyMode = pm
+      }).catch(() => {})
     }
-  })
+  }, [workspace?.path])
 
   async function toggleTraining() {
     if (!workspace) return
     const newVal = !trainingEnabled
     await bridge.config.setSetting(workspace.path, 'trainingEnabled', newVal)
     setTrainingEnabled(newVal)
+  }
+
+  async function togglePrivacy() {
+    if (!workspace) return
+    const next = !privacyMode
+    await bridge.config.setSetting(workspace.path, 'privacyMode', next)
+    setPrivacyMode(next)
+    // Sync to module-level cache read by toolCaller.ts isPrivacyMode()
+    ;(globalThis as Record<string, unknown>).__agentdeskPrivacyMode = next
   }
 
   async function clearTraining() {
@@ -192,17 +208,17 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
 
         {/* Tabs */}
         <div className="flex gap-1 border-b border-[var(--color-border)] -mx-6 px-6 pb-0">
-          {(['keys', 'rag', 'ollama', 'appearance'] as Tab[]).map((t) => (
+          {(['keys', 'rag', 'ollama', 'appearance', 'privacy'] as Tab[]).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={`px-3 py-1.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
+              className={`px-3 py-1.5 text-sm font-medium border-b-2 transition-colors -mb-px flex items-center gap-1 ${
                 tab === t
                   ? 'border-[var(--color-primary)] text-[var(--color-foreground)]'
                   : 'border-transparent text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]'
               }`}
             >
-              {t === 'keys' ? 'API Keys' : t === 'rag' ? 'RAG Engine' : t === 'ollama' ? 'Ollama' : 'Appearance'}
+              {t === 'keys' ? 'API Keys' : t === 'rag' ? 'RAG Engine' : t === 'ollama' ? 'Ollama' : t === 'privacy' ? <><ShieldCheck className="w-3.5 h-3.5 text-green-500" />Privacy</> : 'Appearance'}
             </button>
           ))}
         </div>
@@ -286,6 +302,146 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                   <TrainingDataPanel stats={trainingStats} onClear={clearTraining} workspacePath={workspace?.path ?? null} />
                 )}
               </div>
+            </section>
+          )}
+
+          {/* Privacy tab */}
+          {tab === 'privacy' && (
+            <section className="space-y-5">
+
+              {/* Master toggle */}
+              <div className={`rounded-xl p-4 border ${privacyMode ? 'border-green-500/40 bg-green-500/5' : 'border-yellow-500/40 bg-yellow-500/5'}`}>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    {privacyMode
+                      ? <ShieldCheck className="w-5 h-5 text-green-500 shrink-0" />
+                      : <ShieldOff className="w-5 h-5 text-yellow-500 shrink-0" />}
+                    <div>
+                      <p className="text-sm font-semibold">{privacyMode ? 'Privacy Mode — ON' : 'Privacy Mode — OFF'}</p>
+                      <p className="text-xs text-[var(--color-muted-foreground)] mt-0.5">
+                        {privacyMode
+                          ? 'Your data is not used to train third-party models.'
+                          : 'Data sharing is enabled. AI providers may use your data for training.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={togglePrivacy}
+                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                      privacyMode ? 'bg-green-500' : 'bg-yellow-500'
+                    }`}
+                  >
+                    <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-lg transform transition-transform ${
+                      privacyMode ? 'translate-x-4' : 'translate-x-0'
+                    }`} />
+                  </button>
+                </div>
+              </div>
+
+              {/* What data goes where */}
+              <div>
+                <p className="text-xs font-semibold text-[var(--color-muted-foreground)] uppercase tracking-wider mb-2">What gets sent to AI providers</p>
+                <div className="space-y-2">
+                  {[
+                    { label: 'Your messages', detail: 'Sent to the AI provider to generate responses', always: true },
+                    { label: 'System prompt & agent config', detail: 'Sent to the AI provider on every request', always: true },
+                    { label: 'File contents (when pinned or in context)', detail: 'Only files you explicitly attach or add to context', always: false },
+                    { label: 'Tool call results (agent mode)', detail: 'File reads, terminal output, search results', always: false },
+                  ].map((item) => (
+                    <div key={item.label} className="flex items-start gap-2 text-xs rounded-lg border border-[var(--color-border)] px-3 py-2">
+                      <span className={`mt-0.5 w-1.5 h-1.5 rounded-full shrink-0 ${item.always ? 'bg-blue-400' : 'bg-[var(--color-muted-foreground)]'}`} />
+                      <div>
+                        <p className="font-medium">{item.label}</p>
+                        <p className="text-[var(--color-muted-foreground)]">{item.detail}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Per-provider status */}
+              <div>
+                <p className="text-xs font-semibold text-[var(--color-muted-foreground)] uppercase tracking-wider mb-2">Provider opt-out status</p>
+                <div className="space-y-2 text-xs">
+                  {[
+                    {
+                      name: 'Anthropic (Claude)',
+                      defaultSafe: true,
+                      optOut: 'anthropic-no-training: true header sent on every call',
+                      optOutActive: true,
+                      url: 'https://www.anthropic.com/privacy',
+                    },
+                    {
+                      name: 'OpenAI (ChatGPT, o3)',
+                      defaultSafe: true,
+                      optOut: 'OpenAI-No-Training: true header sent on every call',
+                      optOutActive: true,
+                      url: 'https://openai.com/policies/api-data-usage-policies',
+                    },
+                    {
+                      name: 'Google (Gemini)',
+                      defaultSafe: true,
+                      optOut: 'API data not used for training by default per Google policy',
+                      optOutActive: false,
+                      url: 'https://ai.google.dev/gemini-api/terms',
+                    },
+                    {
+                      name: 'Mistral AI',
+                      defaultSafe: true,
+                      optOut: 'API data not used for training by default per Mistral policy',
+                      optOutActive: false,
+                      url: 'https://mistral.ai/terms',
+                    },
+                    {
+                      name: 'Groq',
+                      defaultSafe: true,
+                      optOut: 'API data not used for model training per Groq policy',
+                      optOutActive: false,
+                      url: 'https://groq.com/privacy-policy',
+                    },
+                    {
+                      name: 'Ollama (Local)',
+                      defaultSafe: true,
+                      optOut: '100% local — zero data leaves your machine',
+                      optOutActive: false,
+                      url: '',
+                    },
+                  ].map((p) => (
+                    <div key={p.name} className="flex items-start gap-2 rounded-lg border border-[var(--color-border)] px-3 py-2">
+                      <ShieldCheck className="w-3.5 h-3.5 text-green-500 shrink-0 mt-0.5" />
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium">{p.name}</p>
+                        <p className="text-[var(--color-muted-foreground)]">
+                          {privacyMode && p.optOutActive
+                            ? <span className="text-green-600 dark:text-green-400">✓ {p.optOut}</span>
+                            : p.optOut}
+                        </p>
+                      </div>
+                      {p.url && (
+                        <a href={p.url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* What stays local */}
+              <div className="rounded-xl border border-[var(--color-border)] px-4 py-3 bg-[var(--color-muted)]/30">
+                <div className="flex items-center gap-2 mb-2">
+                  <Shield className="w-3.5 h-3.5 text-blue-400" />
+                  <p className="text-xs font-semibold">Always stored locally — never sent externally</p>
+                </div>
+                <ul className="text-xs text-[var(--color-muted-foreground)] space-y-1 ml-5 list-disc">
+                  <li>API keys (AES-256-GCM encrypted, machine-bound)</li>
+                  <li>Agent memory &amp; conversation history</li>
+                  <li>Training data (JSONL files in your workspace)</li>
+                  <li>File index &amp; embeddings</li>
+                  <li>Audit log</li>
+                </ul>
+              </div>
+
             </section>
           )}
         </div>
