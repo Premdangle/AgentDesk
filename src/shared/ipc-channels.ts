@@ -222,6 +222,13 @@ export const IPC = {
   SKILLS_BROWSE_LIBRARY: 'skills:browseLibrary',
   SKILLS_INSTALL_FROM_LIBRARY: 'skills:installFromLibrary',
 
+  // OpenClaw AI gateway
+  OPENCLAW_STATUS: 'openclaw:status',
+  OPENCLAW_START: 'openclaw:start',
+  OPENCLAW_STOP: 'openclaw:stop',
+  OPENCLAW_INSTALL: 'openclaw:install',
+  OPENCLAW_LOG: 'openclaw:log',
+
   // n8n local server
   N8N_CHECK_NODE: 'n8n:checkNode',
   N8N_INSTALL: 'n8n:install',

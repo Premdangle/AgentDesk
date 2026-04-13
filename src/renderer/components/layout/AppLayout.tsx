@@ -8,6 +8,7 @@ import { TaskPanel } from '../tasks/TaskPanel'
 import { InstructionsEditor } from '../project/InstructionsEditor'
 import { AdminDashboard } from '../admin/AdminDashboard'
 import { DataExplorer } from '../data/DataExplorer'
+import { OpenClawPanel } from '../openclaw/OpenClawPanel'
 import { useFileWatcher } from '../../hooks/useFileWatcher'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useFileStore } from '../../stores/fileStore'
@@ -18,6 +19,7 @@ const PANEL_COMPONENTS: Record<string, React.FC> = {
   instructions: InstructionsEditor,
   admin: AdminDashboard,
   data: DataExplorer,
+  openclaw: OpenClawPanel,
 }
 
 export function AppLayout() {
@@ -28,7 +30,7 @@ export function AppLayout() {
   useFileWatcher(workspace?.path ?? null)
 
   const PanelComponent = activePanel ? PANEL_COMPONENTS[activePanel] : null
-  const isFullScreenPanel = activePanel === 'admin' || activePanel === 'data'
+  const isFullScreenPanel = activePanel === 'admin' || activePanel === 'data' || activePanel === 'openclaw'
 
   return (
     <div className="flex flex-col h-screen bg-[var(--color-background)]">

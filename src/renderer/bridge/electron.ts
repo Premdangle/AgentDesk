@@ -390,6 +390,17 @@ export const bridge = {
       invoke<void>(IPC.SKILLS_INSTALL_FROM_LIBRARY, { skillFolderPath, workspacePath }),
   },
 
+  openclaw: {
+    status: () =>
+      invoke<{ installed: boolean; version?: string; running: boolean; gatewayUrl: string; node: { found: boolean; version?: string; path?: string } }>(IPC.OPENCLAW_STATUS),
+    start: () =>
+      invoke<{ started: boolean }>(IPC.OPENCLAW_START),
+    stop: () =>
+      invoke<void>(IPC.OPENCLAW_STOP),
+    install: (password: string) =>
+      invoke<boolean>(IPC.OPENCLAW_INSTALL, { password }),
+  },
+
   n8n: {
     checkNode: () =>
       invoke<{ found: boolean; version?: string; path?: string }>(IPC.N8N_CHECK_NODE),
@@ -418,6 +429,8 @@ export const bridge = {
   on: {
     taskStatus: (listener: (payload: { id: string; status: string; result?: string; error?: string }) => void) =>
       window.electron.on(IPC.TASK_STATUS, listener as (...args: unknown[]) => void),
+    openclawLog: (listener: (msg: string) => void) =>
+      window.electron.on(IPC.OPENCLAW_LOG, listener as (...args: unknown[]) => void),
     n8nInstallProgress: (listener: (msg: string) => void) =>
       window.electron.on('n8n:installProgress', listener as (...args: unknown[]) => void),
     chromaDbInstallProgress: (listener: (msg: string) => void) =>

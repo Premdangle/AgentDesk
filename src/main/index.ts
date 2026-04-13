@@ -7,6 +7,7 @@ import { stopScheduler } from './services/scheduler.service'
 import { disconnect as disconnectSync } from './services/sync.service'
 import { stopBackend as stopRagBackend } from './services/ragBackend.service'
 import { stopBackend as stopN8nBackend } from './services/n8nBackend.service'
+import { stopGateway as stopOpenClawGateway } from './services/openclaw.service'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -25,6 +26,7 @@ function createWindow(): void {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: false,
+      webviewTag: true,
     },
   })
 
@@ -62,6 +64,7 @@ app.on('before-quit', async () => {
   disconnectSync()
   await stopRagBackend()
   await stopN8nBackend()
+  stopOpenClawGateway()
   await terminateWorker()
 })
 

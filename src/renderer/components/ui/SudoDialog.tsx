@@ -76,6 +76,7 @@ export function SudoDialog({ open, onOpenChange, title, description, command, ti
               Your password is used once for this command and is never stored.
             </p>
           </div>
+          {running && <p className="text-xs text-blue-500 flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Running… this may take a few minutes.</p>}
           {error && <p className="text-xs text-red-500">{error}</p>}
         </div>
         <DialogFooter>

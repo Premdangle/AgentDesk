@@ -46,19 +46,32 @@ export function runSudoCommand(
   workspacePath: string,
   command: string,
   password: string,
-  timeoutMs = 60_000
+  timeoutMs = 300_000
 ): Promise<TerminalResult> {
   return new Promise((resolve) => {
     const start = Date.now()
     const shell = process.platform === 'win32' ? 'cmd.exe' : (process.env['SHELL'] || '/bin/bash')
     const child = spawn(shell, ['-c', `echo '${password.replace(/'/g, "'\\''")}' | sudo -S ${command}`], {
       cwd: workspacePath,
-      timeout: timeoutMs,
       stdio: ['pipe', 'pipe', 'pipe'],
     })
 
     let stdout = ''
     let stderr = ''
+    let settled = false
+
+    function settle(result: TerminalResult) {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(result)
+    }
+
+    // Manual kill timer — spawn's built-in timeout is not reliable on all Node versions
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM')
+      settle({ stdout, stderr: stderr + '\nTimed out after ' + Math.round(timeoutMs / 1000) + 's', exitCode: 124, durationMs: Date.now() - start })
+    }, timeoutMs)
 
     child.stdout?.on('data', (data: Buffer) => { stdout += data.toString() })
     child.stderr?.on('data', (data: Buffer) => {
@@ -70,11 +83,11 @@ export function runSudoCommand(
     })
 
     child.on('close', (code) => {
-      resolve({ stdout, stderr, exitCode: code ?? 1, durationMs: Date.now() - start })
+      settle({ stdout, stderr, exitCode: code ?? 1, durationMs: Date.now() - start })
     })
 
     child.on('error', (err) => {
-      resolve({ stdout, stderr: err.message, exitCode: 1, durationMs: Date.now() - start })
+      settle({ stdout, stderr: err.message, exitCode: 1, durationMs: Date.now() - start })
     })
   })
 }
