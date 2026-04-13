@@ -1,5 +1,7 @@
 import { memo, useEffect, useState, useCallback } from 'react'
-import { Cpu, Coins } from 'lucide-react'
+import { Cpu, Coins, Copy, Check, RefreshCw } from 'lucide-react'
+import { useChatStore } from '../../stores/chatStore'
+import { useAgentStore } from '../../stores/agentStore'
 import { MessageContent } from './MessageContent'
 import { ToolCallDisplay } from './ToolCallDisplay'
 import { PlanDisplay } from './PlanDisplay'
@@ -10,6 +12,37 @@ import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useStreamingChat } from '../../hooks/useStreamingChat'
 import { useFileStore } from '../../stores/fileStore'
 import { bridge } from '../../bridge/electron'
+
+// Cost per 1M tokens (input / output) in USD
+const MODEL_PRICING: Record<string, [number, number]> = {
+  'claude-opus-4-6': [15, 75],
+  'claude-sonnet-4-6': [3, 15],
+  'claude-haiku-4-5-20251001': [0.8, 4],
+  'claude-opus-4-5': [15, 75],
+  'claude-sonnet-4-5': [3, 15],
+  'gpt-4o': [2.5, 10],
+  'gpt-4o-mini': [0.15, 0.6],
+  'o4-mini': [1.1, 4.4],
+  'o3': [10, 40],
+  'gemini-2.5-pro': [1.25, 10],
+  'gemini-2.5-flash': [0.15, 0.6],
+  'gemini-2.0-flash': [0.1, 0.4],
+  'mistral-large-latest': [2, 6],
+  'mistral-small-latest': [0.1, 0.3],
+  'open-mistral-nemo': [0.15, 0.15],
+}
+
+function calcCost(modelId: string, inputTokens: number, outputTokens: number): number {
+  const pricing = MODEL_PRICING[modelId]
+  if (!pricing) return 0
+  return (inputTokens / 1_000_000) * pricing[0] + (outputTokens / 1_000_000) * pricing[1]
+}
+
+function formatCost(usd: number): string {
+  if (usd === 0) return ''
+  if (usd < 0.001) return `$${(usd * 1000).toFixed(3)}m`
+  return `$${usd.toFixed(4)}`
+}
 
 function planToMarkdown(plan: Plan): string {
   const lines: string[] = [`# ${plan.title}`, '', `> Generated: ${new Date(plan.createdAt).toLocaleString()}`, '']
@@ -72,20 +105,51 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
   // Check if this message has an active plan
   const hasPlan = activePlan?.messageId === message.id && !message.isStreaming
 
+  // Copy + regenerate state
+  const [copied, setCopied] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const { messages } = useChatStore()
+  const activeAgent = useAgentStore((s) => s.activeAgent)
+  const { sendMessage } = useStreamingChat()
+  const { pinnedFiles } = useFileStore()
+
+  const isLastAssistant = !message.isStreaming &&
+    messages.filter((m) => m.role === 'assistant').at(-1)?.id === message.id
+
+  const handleCopy = useCallback(() => {
+    navigator.clipboard.writeText(message.content).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    })
+  }, [message.content])
+
+  const handleRegenerate = useCallback(async () => {
+    // Find the last user message before this one
+    const msgIndex = messages.findIndex((m) => m.id === message.id)
+    const prevUser = [...messages.slice(0, msgIndex)].reverse().find((m) => m.role === 'user')
+    if (!prevUser) return
+    await sendMessage(prevUser.content, pinnedFiles, false, mode === 'agent', mode === 'plan', mode === 'reason', mode === 'local-agent')
+  }, [messages, message.id, sendMessage, pinnedFiles, mode])
+
   return (
-    <div className="flex gap-3 items-start">
+    <div className="flex gap-3 items-start group" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <div
         className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 mt-0.5 shadow-sm"
         style={{ backgroundColor: agentColor }}
       >
         {agentInitial}
       </div>
-      <div className="flex-1 min-w-0 rounded-2xl rounded-tl-md bg-[var(--color-card)] border border-[var(--color-border)] px-4 py-3 shadow-sm">
+      <div className="flex-1 min-w-0 rounded-2xl rounded-tl-md bg-[var(--color-card)] border border-[var(--color-border)] px-4 py-3 shadow-sm relative">
         {message.isStreaming && !message.content ? (
-          <div className="flex gap-1.5 py-1">
-            <span className="w-2 h-2 rounded-full bg-[var(--color-muted-foreground)] animate-bounce" style={{ animationDelay: '0ms' }} />
-            <span className="w-2 h-2 rounded-full bg-[var(--color-muted-foreground)] animate-bounce" style={{ animationDelay: '150ms' }} />
-            <span className="w-2 h-2 rounded-full bg-[var(--color-muted-foreground)] animate-bounce" style={{ animationDelay: '300ms' }} />
+          <div className="flex items-center gap-2 py-1">
+            <div className="flex gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[var(--color-muted-foreground)] animate-bounce" style={{ animationDelay: '0ms' }} />
+              <span className="w-2 h-2 rounded-full bg-[var(--color-muted-foreground)] animate-bounce" style={{ animationDelay: '150ms' }} />
+              <span className="w-2 h-2 rounded-full bg-[var(--color-muted-foreground)] animate-bounce" style={{ animationDelay: '300ms' }} />
+            </div>
+            {mode === 'reason' && <span className="text-[10px] text-cyan-500 font-medium">Thinking...</span>}
+            {mode === 'plan' && <span className="text-[10px] text-violet-500 font-medium">Planning...</span>}
+            {(mode === 'agent' || mode === 'local-agent') && !message.agentRound && <span className="text-[10px] text-orange-500 font-medium">Starting...</span>}
           </div>
         ) : (
           <MessageContent content={message.content} isStreaming={message.isStreaming} />
@@ -115,6 +179,13 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
             <span className="text-[10px] text-[var(--color-muted-foreground)]">
               {message.usage.inputTokens.toLocaleString()} in · {message.usage.outputTokens.toLocaleString()} out
             </span>
+            {activeAgent && (() => {
+              const cost = calcCost(activeAgent.modelId, message.usage!.inputTokens, message.usage!.outputTokens)
+              const costStr = formatCost(cost)
+              return costStr ? (
+                <span className="text-[10px] text-[var(--color-muted-foreground)]">· {costStr}</span>
+              ) : null
+            })()}
             {message.usage.stopReason && message.usage.stopReason !== 'end_turn' && message.usage.stopReason !== 'stop' && (
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-muted)] text-[var(--color-muted-foreground)] ml-auto">
                 {message.usage.stopReason}
@@ -125,6 +196,28 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
 
         {message.error && (
           <p className="text-xs text-[var(--color-destructive)] mt-2">Something went wrong. Please try again.</p>
+        )}
+
+        {/* Copy + Regenerate buttons — shown on hover */}
+        {!message.isStreaming && hovered && (
+          <div className="absolute -bottom-8 right-0 flex items-center gap-1 z-10">
+            <button
+              onClick={handleCopy}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-card)] border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] text-[10px] shadow-sm transition-colors"
+            >
+              {copied ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+            {isLastAssistant && (
+              <button
+                onClick={handleRegenerate}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-card)] border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] text-[10px] shadow-sm transition-colors"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Retry
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

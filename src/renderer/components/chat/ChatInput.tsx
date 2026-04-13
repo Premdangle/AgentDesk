@@ -47,6 +47,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { name: '/clear', description: 'Clear chat history', icon: Trash2, color: 'text-red-400', action: 'action', actionId: 'clear' },
   { name: '/sync', description: 'Sync RAG index', icon: RefreshCw, color: 'text-green-500', action: 'action', actionId: 'sync' },
   { name: '/new', description: 'Create a new project with local agent', icon: Plus, color: 'text-emerald-500', action: 'action', actionId: 'newProject' },
+  { name: '/compress', description: 'Compress a context file to save tokens (caveman format)', icon: Zap, color: 'text-amber-500', action: 'send', sendText: '/compress ' },
 ]
 
 // ── Component ───────────────────────────────────────────────────────────────
@@ -56,6 +57,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
   const [showCommands, setShowCommands] = useState(false)
   const [selectedIdx, setSelectedIdx] = useState(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const commandListRef = useRef<HTMLDivElement>(null)
   const { isStreaming, stopStreaming } = useChatStore()
   const { pinnedFiles, unpinFile } = useFileStore()
   const { config: vdbConfig } = useVectorDbStore()
@@ -143,12 +145,24 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
     if (showCommands && filteredCommands.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault()
-        setSelectedIdx((i) => Math.min(i + 1, filteredCommands.length - 1))
+        setSelectedIdx((i) => {
+          const next = Math.min(i + 1, filteredCommands.length - 1)
+          requestAnimationFrame(() => {
+            commandListRef.current?.children[next]?.scrollIntoView({ block: 'nearest' })
+          })
+          return next
+        })
         return
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault()
-        setSelectedIdx((i) => Math.max(i - 1, 0))
+        setSelectedIdx((i) => {
+          const next = Math.max(i - 1, 0)
+          requestAnimationFrame(() => {
+            commandListRef.current?.children[next]?.scrollIntoView({ block: 'nearest' })
+          })
+          return next
+        })
         return
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
@@ -161,6 +175,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
         return
       }
     }
+    if (e.key === 'Escape' && isStreaming) { stopStreaming(); return }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() }
   }
 
@@ -175,7 +190,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
     <div className="border-t border-[var(--color-border)] p-3 relative">
       {/* Slash command dropdown */}
       {showCommands && filteredCommands.length > 0 && (
-        <div className="absolute bottom-full left-3 right-3 mb-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] shadow-lg overflow-hidden z-50 max-h-[300px] overflow-y-auto">
+        <div className="absolute bottom-full left-3 right-3 mb-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] shadow-lg overflow-hidden z-50 max-h-[300px] overflow-y-auto" ref={commandListRef}>
           {filteredCommands.map((cmd, i) => {
             const Icon = cmd.icon
             return (
@@ -263,8 +278,8 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
         )}
       </div>
 
-      {/* Status hints */}
-      <div className="flex items-center gap-3 mt-1.5">
+      {/* Status hints + token counter */}
+      <div className="flex items-center gap-3 mt-1.5 justify-between">
         {mode === 'reason' && (
           <p className="text-xs text-cyan-500 flex items-center gap-1">
             <Brain className="w-3 h-3" /> Reason mode
@@ -289,6 +304,11 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
           <p className="text-xs text-[var(--color-primary)] flex items-center gap-1">
             <Database className="w-3 h-3" /> RAG active
           </p>
+        )}
+        {value.trim() && (
+          <span className="text-[10px] text-[var(--color-muted-foreground)] ml-auto shrink-0">
+            ~{Math.ceil(value.length / 4).toLocaleString()} tokens
+          </span>
         )}
       </div>
     </div>

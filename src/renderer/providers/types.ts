@@ -23,6 +23,8 @@ export interface StreamOptions {
   systemPrompt?: string
   signal?: AbortSignal
   extendedThinking?: boolean
+  /** Called once after streaming completes with token counts */
+  onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void
 }
 
 export interface ProviderAdapter {

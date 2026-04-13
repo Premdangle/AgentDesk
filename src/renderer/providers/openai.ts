@@ -34,6 +34,7 @@ const openaiAdapter: ProviderAdapter = {
         model: options.model,
         messages,
         stream: true,
+        stream_options: { include_usage: true },
         max_tokens: options.maxTokens ?? 4096,
         temperature: options.temperature ?? 0.7,
       }),
@@ -50,6 +51,13 @@ const openaiAdapter: ProviderAdapter = {
         const data = JSON.parse(json)
         const delta = data?.choices?.[0]?.delta?.content
         if (delta) yield delta
+        // Capture usage from final chunk (sent when stream_options.include_usage=true)
+        if (data?.usage && options.onUsage) {
+          options.onUsage({
+            inputTokens: data.usage.prompt_tokens ?? 0,
+            outputTokens: data.usage.completion_tokens ?? 0,
+          })
+        }
       } catch {
         // skip
       }

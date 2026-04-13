@@ -7,11 +7,44 @@ import type { ToolDef, ToolCall } from './agentTools'
 import type { ProviderId } from '../types/provider'
 import { WORKSPACE_TOOLS } from './agentTools'
 
+/**
+ * Try to recover key-value pairs from a truncated JSON string.
+ * Handles the common case where a large "content" field causes the JSON
+ * to get cut off before the closing brace — or before a later key like "path".
+ */
+function recoverTruncatedJson(raw: string): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+
+  // Try to extract simple string values: "key": "value"
+  // Works even if the value is truncated (we grab everything up to the next unescaped ")
+  const keyValueRe = /"(\w+)"\s*:\s*"((?:[^"\\]|\\.)*)"/g
+  let m: RegExpExecArray | null
+  while ((m = keyValueRe.exec(raw)) !== null) {
+    result[m[1]] = m[2].replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\"/g, '"').replace(/\\\\/g, '\\')
+  }
+
+  // If content is huge and truncated, the closing " may be missing.
+  // Detect: "content": "<start of huge string that goes to end of input
+  if (!result['content']) {
+    const contentStart = raw.match(/"content"\s*:\s*"([\s\S]*)$/)
+    if (contentStart) {
+      // Best-effort: take everything after the opening quote, unescape basic sequences
+      result['content'] = contentStart[1].replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\"/g, '"').replace(/\\\\/g, '\\')
+    }
+  }
+
+  return result
+}
+
 function safeParseArgs(raw: unknown): Record<string, unknown> {
   if (!raw) return {}
   if (typeof raw === 'object') return raw as Record<string, unknown>
   if (typeof raw === 'string') {
-    try { return JSON.parse(raw) as Record<string, unknown> } catch { return {} }
+    try { return JSON.parse(raw) as Record<string, unknown> } catch {
+      // JSON is truncated (common when a large file write hits max_tokens)
+      // Try to salvage what we can
+      return recoverTruncatedJson(raw)
+    }
   }
   return {}
 }
@@ -40,6 +73,104 @@ export interface ToolCallResponse {
 /** Max chars kept per tool result in conversation history. Prevents re-sending
  *  large file contents on every subsequent agent loop round. ~4 chars ≈ 1 token. */
 const MAX_TOOL_RESULT_CHARS = 6000  // ~1500 tokens
+
+/** Strip ANSI color/control escape sequences from terminal output */
+function stripAnsi(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '')
+}
+
+/**
+ * Compress a conversation before sending to the API to minimize tokens:
+ * 1. Strip ANSI codes from tool results
+ * 2. Deduplicate read_file results — keep only the last result per file path
+ * 3. Trim write_file content args in old assistant messages (>keepFullRounds from end)
+ * 4. Truncate any tool result over MAX_TOOL_RESULT_CHARS
+ */
+export function compressConvo(convo: ToolCallMessage[], keepFullRounds = 3): ToolCallMessage[] {
+  // --- Pass 1: strip ANSI from all tool results ---
+  const cleaned = convo.map((m) => {
+    if (m.role !== 'tool') return m
+    const stripped = stripAnsi(m.content)
+    return stripped === m.content ? m : { ...m, content: stripped }
+  })
+
+  // --- Pass 2: find duplicate read_file results, keep only the last per path ---
+  // Walk backwards to find which (toolCallId → path) to keep
+  const keptReadIds = new Set<string>()
+  const seenReadPaths = new Set<string>()
+
+  // First collect all assistant messages with read_file tool calls
+  const readCallIdToPath = new Map<string, string>()
+  for (const m of cleaned) {
+    if (m.role === 'assistant' && m.toolCalls) {
+      for (const tc of m.toolCalls) {
+        if (tc.name === 'read_file' && typeof tc.args['path'] === 'string') {
+          readCallIdToPath.set(tc.id, tc.args['path'])
+        }
+      }
+    }
+  }
+
+  // Scan backwards: first occurrence of each path (= most recent) is kept
+  for (let i = cleaned.length - 1; i >= 0; i--) {
+    const m = cleaned[i]
+    if (m.role === 'tool' && m.toolCallId && readCallIdToPath.has(m.toolCallId)) {
+      const path = readCallIdToPath.get(m.toolCallId)!
+      if (!seenReadPaths.has(path)) {
+        seenReadPaths.add(path)
+        keptReadIds.add(m.toolCallId)
+      }
+    }
+  }
+
+  // --- Pass 3: find which assistant messages are "old" (beyond keepFullRounds) ---
+  // Count assistant messages from the end
+  let assistantCount = 0
+  const oldAssistantIndexes = new Set<number>()
+  for (let i = cleaned.length - 1; i >= 0; i--) {
+    if (cleaned[i].role === 'assistant') {
+      assistantCount++
+      if (assistantCount > keepFullRounds) oldAssistantIndexes.add(i)
+    }
+  }
+
+  const compressed: ToolCallMessage[] = []
+  for (let i = 0; i < cleaned.length; i++) {
+    const m = cleaned[i]
+
+    if (m.role === 'tool') {
+      // Drop deduplicated read_file results (not the latest)
+      if (m.toolCallId && readCallIdToPath.has(m.toolCallId) && !keptReadIds.has(m.toolCallId)) {
+        // Replace with a compact summary so the conversation stays valid
+        compressed.push({ ...m, content: '[File content omitted — superseded by a later read of the same file]' })
+        continue
+      }
+      // Truncate oversized results
+      const text = m.content.length > MAX_TOOL_RESULT_CHARS
+        ? m.content.slice(0, MAX_TOOL_RESULT_CHARS) + `\n[...${m.content.length - MAX_TOOL_RESULT_CHARS} chars truncated]`
+        : m.content
+      compressed.push({ ...m, content: text })
+      continue
+    }
+
+    if (m.role === 'assistant' && oldAssistantIndexes.has(i) && m.toolCalls) {
+      // Trim write_file content in old rounds to save tokens
+      const trimmedCalls = m.toolCalls.map((tc) => {
+        if ((tc.name === 'write_file' || tc.name === 'edit_file') && typeof tc.args['content'] === 'string' && tc.args['content'].length > 200) {
+          return { ...tc, args: { ...tc.args, content: tc.args['content'].slice(0, 200) + '…[content omitted from history]' } }
+        }
+        return tc
+      })
+      compressed.push({ ...m, toolCalls: trimmedCalls })
+      continue
+    }
+
+    compressed.push(m)
+  }
+
+  return compressed
+}
 
 // ── Convert tool defs to provider formats ────────────────────────────────────
 
@@ -94,7 +225,7 @@ async function callAnthropic(
     },
     body: JSON.stringify({
       model,
-      max_tokens: 4096,
+      max_tokens: 8192,
       // Cache the system prompt — stable across all rounds in a loop
       system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
       tools: toAnthropicToolsCached(WORKSPACE_TOOLS),
@@ -172,7 +303,7 @@ async function callOpenAICompat(
       model,
       messages: oaiMsgs,
       tools: toOpenAITools(WORKSPACE_TOOLS),
-      max_tokens: 4096,
+      max_tokens: 8192,
     }),
   })
   if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`)
@@ -319,7 +450,7 @@ async function callAnthropicStreaming(
     },
     body: JSON.stringify({
       model,
-      max_tokens: 4096,
+      max_tokens: 8192,
       system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
       tools: toAnthropicToolsCached(WORKSPACE_TOOLS),
       messages: anthropicMsgs,
@@ -408,11 +539,14 @@ async function callAnthropicStreaming(
     processLines(decoder.decode(value, { stream: true }))
   }
 
+  // If the stream was cut off (max_tokens), try to recover partial tool args
+  const truncated = stopReason === 'max_tokens'
   const toolCalls: ToolCall[] = Object.values(toolBlocks).map((tb) => ({
     id: tb.id,
     name: tb.name,
     args: safeParseArgs(tb.partial_json),
-  }))
+    _truncated: truncated,
+  } as ToolCall))
 
   return {
     text: fullText,
@@ -442,7 +576,7 @@ async function callOpenAICompatStreaming(
       model,
       messages: oaiMsgs,
       tools: toOpenAITools(WORKSPACE_TOOLS),
-      max_tokens: 4096,
+      max_tokens: 8192,
       stream: true,
     }),
     signal,

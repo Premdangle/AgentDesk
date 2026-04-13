@@ -79,6 +79,14 @@ const anthropicAdapter: ProviderAdapter = {
         yield event.delta.text
       }
     }
+
+    // Report exact token usage from SDK after stream completes
+    if (options.onUsage) {
+      try {
+        const usage = await stream.finalUsage()
+        options.onUsage({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens })
+      } catch { /* ignore */ }
+    }
   },
 
   async validateKey(apiKey: string) {

@@ -12,7 +12,7 @@ import { usePermissionStore } from '../stores/permissionStore'
 import { useFileStore } from '../stores/fileStore'
 import { bridge } from '../bridge/electron'
 import { getAdapter } from '../providers/registry'
-import { callWithTools, callWithToolsStreaming } from '../services/toolCaller'
+import { callWithTools, callWithToolsStreaming, compressConvo } from '../services/toolCaller'
 import { executeTool, needsPermission } from '../services/agentTools'
 import { applyBudget } from '../services/contextBudget'
 import type { ToolCallMessage } from '../services/toolCaller'
@@ -21,6 +21,87 @@ import type { AgentMessage, AgentConfig, ToolCallRecord } from '../types/agent'
 import type { SearchResult } from '../services/vectordb/types'
 
 const MAX_TOOL_ROUNDS = 15
+
+// ── Caveman-style context compression ────────────────────────────────────────
+// Strips filler/articles from natural language sections while preserving code
+// blocks, inline code, URLs, file paths, and technical terms exactly.
+// Applied to context files before prompt injection to reduce input tokens.
+
+const FILLER_REPLACEMENTS: [RegExp, string][] = [
+  // Redundant phrases
+  [/\bin order to\b/gi, 'to'],
+  [/\bmake sure to\b/gi, 'ensure'],
+  [/\bthe reason is because\b/gi, 'because'],
+  [/\bdue to the fact that\b/gi, 'because'],
+  [/\bat this point in time\b/gi, 'now'],
+  [/\bfor the purpose of\b/gi, 'for'],
+  [/\bin the event that\b/gi, 'if'],
+  [/\bit is important to note that\b/gi, ''],
+  [/\bplease note that\b/gi, ''],
+  [/\bplease be aware that\b/gi, ''],
+  [/\bit is worth noting that\b/gi, ''],
+  [/\byou should always make sure to\b/gi, 'always'],
+  [/\byou should make sure to\b/gi, 'ensure'],
+  [/\bremember to\b/gi, ''],
+  [/\byou should\b/gi, ''],
+  [/\bmake sure\b/gi, 'ensure'],
+  // Pleasantries and hedging
+  [/\bof course[,]?\s*/gi, ''],
+  [/\bcertainly[,]?\s*/gi, ''],
+  [/\bsure[,]?\s*/gi, ''],
+  [/\bhappy to\b/gi, ''],
+  [/\bit might be worth\b/gi, ''],
+  [/\byou could consider\b/gi, 'consider'],
+  [/\bit would be good to\b/gi, ''],
+  // Filler adverbs
+  [/\bbasically\b/gi, ''],
+  [/\bessentially\b/gi, ''],
+  [/\bgenerally speaking\b/gi, ''],
+  [/\bfundamentally\b/gi, ''],
+  [/\bquite\b/gi, ''],
+  [/\brather\b/gi, ''],
+  [/\bvery\b/gi, ''],
+  [/\breally\b/gi, ''],
+  [/\bjust\b/gi, ''],
+  [/\bactually\b/gi, ''],
+  [/\bsimply\b/gi, ''],
+  // Connective fluff (only at start of sentence/line)
+  [/^(However|Furthermore|Additionally|In addition|Moreover)[,]?\s*/gim, ''],
+  // Verbose synonyms → short
+  [/\butilize\b/gi, 'use'],
+  [/\bimplement a solution for\b/gi, 'fix'],
+  [/\bextensive\b/gi, 'large'],
+]
+
+function cavemanCompressText(text: string): string {
+  // Split into segments: code blocks are opaque, prose is compressible
+  const segments: Array<{ type: 'code' | 'prose'; text: string }> = []
+  const fenceRe = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n\1\s*$/gm
+  let last = 0
+  for (const match of text.matchAll(fenceRe)) {
+    if (match.index! > last) segments.push({ type: 'prose', text: text.slice(last, match.index) })
+    segments.push({ type: 'code', text: match[0] })
+    last = match.index! + match[0].length
+  }
+  if (last < text.length) segments.push({ type: 'prose', text: text.slice(last) })
+
+  return segments.map((seg) => {
+    if (seg.type === 'code') return seg.text
+    let s = seg.text
+    // Protect inline code and URLs before applying replacements
+    const protected_: string[] = []
+    s = s.replace(/`[^`]+`|https?:\/\/[^\s)]+/g, (m) => {
+      protected_.push(m)
+      return `\x00P${protected_.length - 1}\x00`
+    })
+    for (const [re, rep] of FILLER_REPLACEMENTS) s = s.replace(re, rep)
+    // Clean up double spaces left after removals
+    s = s.replace(/ {2,}/g, ' ').replace(/^ +/gm, (m, offset) => m.trimStart() ? m : '')
+    // Restore inline code and URLs
+    s = s.replace(/\x00P(\d+)\x00/g, (_, i) => protected_[parseInt(i)])
+    return s
+  }).join('')
+}
 
 const TOKEN_SAVER_PROMPTS = {
   lite: `\n\nRespond concisely. No filler phrases, no hedging, no pleasantries. Keep articles and full sentences. Professional but tight.`,
@@ -108,14 +189,14 @@ async function resolveContext(workspacePath: string, agentName: string, query = 
       if (selected.length > 0) {
         // Sort by score desc, build context block with only relevant files
         return '\n\n<context_data>\n' +
-          selected.map((s) => `<context_file name="${s.source.replace('context:', '')}" relevance="${s.score.toFixed(2)}">\n${s.text}\n</context_file>`).join('\n\n') +
+          selected.map((s) => `<context_file name="${s.source.replace('context:', '')}" relevance="${s.score.toFixed(2)}">\n${cavemanCompressText(s.text)}\n</context_file>`).join('\n\n') +
           '\n</context_data>'
       }
     }
 
-    // Fallback: inject all context files as before
+    // Fallback: inject all context files as before (caveman-compressed to save tokens)
     return '\n\n<context_data>\n' +
-      allCtx.map((f) => `<context_file name="${f.name}">\n${f.content}\n</context_file>`).join('\n\n') +
+      allCtx.map((f) => `<context_file name="${f.name}">\n${cavemanCompressText(f.content)}\n</context_file>`).join('\n\n') +
       '\n</context_data>'
   } catch { return '' }
 }
@@ -218,6 +299,8 @@ async function runStreamingChat(
     + budgeted.ragText
 
   let accumulated = ''
+  let capturedUsage: { inputTokens: number; outputTokens: number } | undefined
+
   for await (const chunk of adapter.streamChat({
     messages: budgeted.trimmedHistory,
     model: agent.modelId,
@@ -225,15 +308,29 @@ async function runStreamingChat(
     systemPrompt: finalSystemPrompt,
     signal: abortController.signal,
     extendedThinking,
+    onUsage: (u) => { capturedUsage = u },
   })) {
     accumulated += chunk
     updateMessage(assistantId, { content: accumulated })
   }
 
+  // Estimate tokens if provider didn't report exact counts
+  if (!capturedUsage) {
+    const inputChars = finalSystemPrompt.length + budgeted.trimmedHistory.reduce((s, m) => s + m.content.length, 0)
+    capturedUsage = {
+      inputTokens: Math.round(inputChars / 4),
+      outputTokens: Math.round(accumulated.length / 4),
+    }
+  }
+
   const sourceNote = ragResults.length > 0
     ? `\n\n---\n*Sources: ${[...new Set(ragResults.map((r) => r.metadata.relPath))].join(', ')}*`
     : ''
-  updateMessage(assistantId, { content: accumulated + sourceNote, isStreaming: false })
+  updateMessage(assistantId, {
+    content: accumulated + sourceNote,
+    isStreaming: false,
+    usage: { inputTokens: capturedUsage.inputTokens, outputTokens: capturedUsage.outputTokens, round: 0 },
+  })
 }
 
 async function runAgentLoop(
@@ -255,27 +352,11 @@ async function runAgentLoop(
   const allToolCalls: ToolCallRecord[] = []
   const toolSystemPrompt = agent.systemPrompt + `
 
-You have access to the user's workspace folder with these tools:
-- read_file: Read file contents
-- write_file: Create/overwrite a file (auto-saves previous version). You MUST include the COMPLETE file content.
-- edit_file: Replace a specific text snippet in a file (auto-saves previous version). Use for small changes.
-- list_files: List directory contents
-- delete_file: Delete a file (requires user approval)
-- run_terminal: Run a shell command (requires user approval)
-- git_status: View current git status (modified/staged/untracked files)
-- git_diff: View git diff for all changes or a specific file
-- git_log: View recent commit history
-- search_files: Search for a pattern across the workspace (regex supported)
-- batch_read: Read multiple files at once (comma-separated paths)
-- create_patch: Preview a diff of proposed changes without applying them
-- revert_file: Revert a file to a previous version or list available versions
-
-CRITICAL RULES:
-1. write_file REQUIRES both "path" AND "content" arguments in the SAME tool call. The "content" must be the ENTIRE file text — every line. NEVER call write_file without the content argument.
-2. For small changes, prefer edit_file over write_file.
-3. Always read_file first before editing.
-4. Use search_files to find code before modifying.
-5. When creating documents (markdown, text, etc.), generate the FULL content and pass it in the "content" argument.`
+CRITICAL TOOL RULES:
+- write_file: BOTH "path" AND "content" required. For files >2KB, write the first 1500 chars with write_file, then call append_file repeatedly with the next 1500 chars each time until done.
+- append_file: appends a chunk to an existing file. Use after write_file for large files. Keep each chunk under 2000 chars.
+- edit_file: prefer for small changes; read_file first.
+- search_files: find code before modifying.`
     + memoryContext + contextText + pinnedText + ragText
 
   // Use budget allocator to trim history
@@ -322,7 +403,7 @@ CRITICAL RULES:
       let response
       try {
         response = await callWithToolsStreaming(
-          providerId, apiKey, agent.modelId, convo, toolSystemPrompt,
+          providerId, apiKey, agent.modelId, compressConvo(convo), toolSystemPrompt,
           (chunk: string) => {
             currentRoundText += chunk
             updateMessage(assistantId, {

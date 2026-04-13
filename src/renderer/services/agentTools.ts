@@ -47,12 +47,24 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
   },
   {
     name: 'write_file',
-    description: 'Create or overwrite a file. path + content both required. content must be the COMPLETE file text.',
+    description: 'Create or overwrite a file. For large files (>2KB) use write_file for the first chunk then append_file for each subsequent chunk. BOTH path AND content required.',
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Relative file path. Parent dirs created automatically.' },
-        content: { type: 'string', description: 'REQUIRED. The COMPLETE file content — every single line. Generate the full document/code and pass it here.' },
+        path: { type: 'string', description: 'REQUIRED FIRST. Relative file path, e.g. "game.html". Parent dirs created automatically.' },
+        content: { type: 'string', description: 'REQUIRED. File content. Keep under 2000 chars per call — use append_file for the rest.' },
+      },
+      required: ['path', 'content'],
+    },
+  },
+  {
+    name: 'append_file',
+    description: 'Append text to an existing file. Use after write_file to add more content in chunks. Safe for large files — write in 1500-char pieces.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative file path of the file to append to.' },
+        content: { type: 'string', description: 'Text to append. Keep under 2000 chars — call again if more content remains.' },
       },
       required: ['path', 'content'],
     },
@@ -275,18 +287,38 @@ export async function executeTool(
 
       case 'write_file': {
         const relPath = args['path'] as string
-        if (!relPath) return { id, content: 'Error: write_file requires a "path" argument', isError: true }
+        if (!relPath) return { id, content: 'Error: write_file was called without a "path" argument. You MUST call write_file again with BOTH arguments: path (the filename, e.g. "game.html") AND content (the complete file text). Do not omit path.', isError: true }
         const rawContent = args['content']
         if (rawContent === undefined || rawContent === null || String(rawContent).trim() === '') {
-          // Don't return isError:true — that causes the AI to retry in a loop.
-          // Instead, create the file empty and tell the AI to use edit_file to add content.
           await bridge.files.write(workspacePath, relPath, '')
-          return { id, content: `Warning: Created "${relPath}" as an empty file because no content was provided. Use edit_file with old_text="" and new_text="<your content>" to add content, or call write_file again with the full content argument.`, isError: false }
+          return { id, content: `Warning: Created "${relPath}" as an empty file — no content was received (response may have been cut off). Call write_file again with the full content, or use edit_file to add content.`, isError: false }
         }
         const content = String(rawContent)
+        // Warn if content looks truncated (no closing tag or brace for common file types)
+        const ext = relPath.split('.').pop()?.toLowerCase()
+        let truncationWarning = ''
+        if ((ext === 'html' && !content.includes('</html>')) ||
+            (ext === 'py' && content.endsWith('\\')) ||
+            (ext === 'json' && !content.trimEnd().endsWith('}'))) {
+          truncationWarning = '\nNote: file content may be truncated (no closing tag detected). If the file is incomplete, call write_file again with the complete content.'
+        }
         await bridge.versioning.save(workspacePath, relPath).catch(() => {})
         await bridge.files.write(workspacePath, relPath, content)
-        return { id, content: `File written: ${relPath} (${content.length} chars, ${content.split('\n').length} lines)`, isError: false }
+        return { id, content: `File written: ${relPath} (${content.length} chars, ${content.split('\n').length} lines)${truncationWarning}`, isError: false }
+      }
+
+      case 'append_file': {
+        const relPath = args['path'] as string
+        if (!relPath) return { id, content: 'Error: append_file requires a "path" argument.', isError: true }
+        const chunk = args['content']
+        if (chunk === undefined || chunk === null) return { id, content: 'Error: append_file requires a "content" argument.', isError: true }
+        const chunkStr = String(chunk)
+        // Read existing content, append, write back
+        let existing = ''
+        try { existing = await bridge.index.getFileText(workspacePath, relPath) } catch { /* new file */ }
+        const combined = existing + chunkStr
+        await bridge.files.write(workspacePath, relPath, combined)
+        return { id, content: `Appended ${chunkStr.length} chars to ${relPath} (total: ${combined.length} chars, ${combined.split('\n').length} lines). Call append_file again if more content remains.`, isError: false }
       }
 
       case 'edit_file': {

@@ -1,0 +1,44 @@
+{
+  "success": true,
+  "data": {
+    "currentState": "CREDITED",
+    "message": "Purchase processed successfully. Funds have been credited to your account.",
+    "shopRewards": [
+      {
+        "type": "COINS",
+        "value": 100
+      }
+    ],
+    "success": true,
+    "thingsToBeCredited": [
+      {
+        "type": "SHOP",
+        "key": "69d660d7eb27df648a68df9d",
+        "value": 1,
+        "status": "CREDITED"
+      }
+    ],
+    "shopRewards": [
+      {
+        "type": "COINS",
+        "value": 100
+      }
+     {
+        "type": "SPIN",
+        "value": 100
+      },
+      {
+        "key": "game_card",
+        "metaData": {
+          "events": [
+            {
+              "eventId": "69bbdb202583a63e24c37e5e",
+              "value": 1
+            }
+          ]
+        }
+      }
+    ],
+    "userPacks": null
+  }
+}

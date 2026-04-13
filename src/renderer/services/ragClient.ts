@@ -115,6 +115,19 @@ class RagClient {
       assistant_message: assistantMessage,
     })
   }
+  // ── Compression ───────────────────────────────────────────────────────────
+
+  async compressFile(filepath: string): Promise<{ success: boolean; message: string; savingsPct: number }> {
+    try {
+      const data = await this.request<{ success: boolean; message: string; savings_pct: number }>(
+        'POST', '/compress/file', { filepath }
+      )
+      return { success: data.success, message: data.message, savingsPct: data.savings_pct }
+    } catch (err) {
+      return { success: false, message: err instanceof Error ? err.message : String(err), savingsPct: 0 }
+    }
+  }
+
   // ── Context optimization ───────────────────────────────────────────────
 
   async optimizeContext(
