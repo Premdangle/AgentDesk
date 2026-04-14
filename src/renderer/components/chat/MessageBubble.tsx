@@ -107,7 +107,6 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
 
   // Copy + regenerate state
   const [copied, setCopied] = useState(false)
-  const [hovered, setHovered] = useState(false)
   const { messages } = useChatStore()
   const activeAgent = useAgentStore((s) => s.activeAgent)
   const { sendMessage } = useStreamingChat()
@@ -132,7 +131,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
   }, [messages, message.id, sendMessage, pinnedFiles, mode])
 
   return (
-    <div className="flex gap-3 items-start group" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    <div className="flex gap-3 items-start group">
       <div
         className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 mt-0.5 shadow-sm"
         style={{ backgroundColor: agentColor }}
@@ -199,13 +198,13 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
         )}
       </div>
 
-      {/* Copy + Retry buttons — float to the right of the bubble on hover */}
-      {!message.isStreaming && hovered && (
-        <div className="flex items-center gap-1 self-end mb-1 shrink-0">
+      {/* Copy + Retry buttons — inside bubble, bottom-right, revealed on group-hover */}
+      {!message.isStreaming && (
+        <div className="absolute bottom-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
           <button
             onClick={handleCopy}
             title="Copy"
-            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-card)] border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] text-[10px] shadow-sm transition-colors"
+            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-(--color-background) border border-(--color-border) text-muted-foreground hover:text-(--color-foreground) text-[10px] shadow-sm transition-colors"
           >
             {copied ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />}
             {copied ? 'Copied' : 'Copy'}
@@ -214,7 +213,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
             <button
               onClick={handleRegenerate}
               title="Retry"
-              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-card)] border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] text-[10px] shadow-sm transition-colors"
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-(--color-background) border border-(--color-border) text-muted-foreground hover:text-(--color-foreground) text-[10px] shadow-sm transition-colors"
             >
               <RefreshCw className="w-3 h-3" />
               Retry
@@ -227,7 +226,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
 })
 
 function PlanCard() {
-  const { activePlan, setMode, updateStep, markStepDone, markPlanComplete } = useModeStore()
+  const { activePlan, setMode, markStepDone, markPlanComplete } = useModeStore()
   const { sendMessage } = useStreamingChat()
   const { pinnedFiles } = useFileStore()
   const [isExecuting, setIsExecuting] = useState(false)

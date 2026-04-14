@@ -372,6 +372,79 @@ Click **Dashboard** in the sidebar for a full-screen admin view:
 
 ---
 
+## Skills Library
+
+Skills inject specialized knowledge into an agent's system prompt. An agent with the Remotion skill, for example, automatically follows all 38 Remotion best-practice rules without needing to be told.
+
+### My Skills Tab
+
+Go to **Settings → Skills → My Skills**:
+
+- **Built-in skills** — always available, can be toggled per agent
+- **Custom skills** — create your own with a name, description, and markdown content
+- Toggle any skill ON for the current agent → it becomes part of that agent's system prompt
+
+### Library Tab
+
+Browse production-ready skills from multiple GitHub repos organized by domain:
+
+| Domain | Contents |
+| --- | --- |
+| Specialty Skills | Remotion (video), and other specialty tools |
+| Engineering | Code quality, architecture, testing, CI/CD |
+| Engineering Team | Team workflows, PR reviews, on-call |
+| Business Growth | Growth strategy, funnels, experimentation |
+| C-Level Advisor | Executive decision frameworks |
+| Finance | Financial modeling, analysis |
+| Marketing | Campaign planning, copy, brand |
+| Marketing Skill | Marketing automation workflows |
+| Product Team | Roadmaps, PRDs, sprint planning |
+| Project Management | Project coordination, risk, retrospectives |
+| RA/QM Team | Research, quality management |
+| Context Engineering | Agent context patterns (Agent-Skills repo) |
+| NotebookLM | NotebookLM workflow automation |
+| SEO | SEO audits, content, technical optimization |
+
+**To browse:**
+
+1. Open **Settings → Skills → Library**
+2. Skills load automatically from `userData/skills/` (fetched from GitHub on first run)
+3. Click the arrow on any skill card → AI generates a summary using your active agent's provider (works with Ollama too)
+4. Click **Install** → skill is copied to `.agentdesk/skills/` in your workspace
+5. Installed skills show a green ✓ badge
+6. Switch to My Skills tab → toggle the installed skill ON for your agent
+
+**Updating the library:**
+
+Click **Update from GitHub** to pull the latest skills from all repos. A live log shows clone/pull progress. Repos are stored in `userData/skills-repos/` and synced to `userData/skills/`.
+
+**Adding custom repos:**
+
+Click the gear icon → expand **Repo Configuration** → add a GitHub URL and a short name → click Update.
+
+---
+
+## OpenClaw Gateway
+
+OpenClaw is an AI coding gateway that routes requests through a local proxy, supporting multiple coding agents.
+
+### OpenClaw Setup
+
+1. Click the **Radio** icon in the sidebar footer to open OpenClaw
+2. If Node.js is not detected, the panel shows a checklist and offers to install it
+3. Click **Install OpenClaw** → enter your macOS password → live install log streams progress (`sudo npm install -g openclaw`)
+4. Once installed, click **Start Gateway** → `openclaw gateway --allow-unconfigured` starts in the background
+
+### Using the Gateway
+
+Once the gateway is running:
+
+- The **Control UI** tab shows the embedded gateway interface (runs at `http://127.0.0.1:{port}/?token={token}`)
+- The **Logs** tab shows gateway output
+- Click **Stop Gateway** to shut it down (also stops automatically when AgentDesk quits)
+
+---
+
 ## Search
 
 Click **Search** in the sidebar:

@@ -40,7 +40,9 @@ Every file in the project, organized by module.
 - Schedules: `LIST`, `CREATE`, `UPDATE`, `DELETE`, `TOGGLE`
 - Triggers: `LIST`, `CREATE`, `UPDATE`, `DELETE`, `TOGGLE`
 - N8n: `N8N_CHECK_NODE`, `N8N_INSTALL`, `N8N_START`, `N8N_STOP`, `N8N_STATUS`, `N8N_GET_CONFIG`, `N8N_SAVE_CONFIG`, `N8N_TEST_CONNECTION`, `N8N_LIST_WORKFLOWS`, `N8N_EXECUTE_WORKFLOW`, `N8N_LIST_EXECUTIONS`
-- Push events: `FILE_CHANGED`, `INDEX_UPDATED`, `TASK_STATUS`, `TRIGGER_FIRED`, `SYNC_STATUS_CHANGED`, `SYNC_PRESENCE`, `SYNC_EVENT`
+- Skills: `SKILLS_LIST`, `SKILLS_GET_ENABLED`, `SKILLS_TOGGLE`, `SKILLS_BUILD_PROMPT`, `SKILLS_SAVE_CUSTOM`, `SKILLS_DELETE_CUSTOM`, `SKILLS_BROWSE_LIBRARY`, `SKILLS_INSTALL_FROM_LIBRARY`, `SKILLS_GET_BUNDLED_PATH`, `SKILLS_UPDATE_REPOS`
+- OpenClaw: `OPENCLAW_STATUS`, `OPENCLAW_START`, `OPENCLAW_STOP`, `OPENCLAW_INSTALL`
+- Push events: `FILE_CHANGED`, `INDEX_UPDATED`, `TASK_STATUS`, `TRIGGER_FIRED`, `SYNC_STATUS_CHANGED`, `SYNC_PRESENCE`, `SYNC_EVENT`, `OPENCLAW_LOG`, `skills:updateLog`
 
 ---
 
@@ -50,7 +52,7 @@ Every file in the project, organized by module.
 
 | File | Purpose |
 |---|---|
-| `index.ts` | BrowserWindow (frameless, hiddenInset), IPC registration, scheduler lifecycle, app cleanup (stopWatcher + terminateWorker on quit) |
+| `index.ts` | BrowserWindow (frameless, hiddenInset, `webviewTag: true`), IPC registration, scheduler lifecycle, app cleanup (stopWatcher + terminateWorker + stopOpenClawGateway on quit) |
 | `preload/index.ts` | contextBridge: `window.electron.invoke()` and `window.electron.on()` |
 
 ### IPC Handlers (`src/main/ipc/`)
@@ -86,6 +88,8 @@ Every file in the project, organized by module.
 | `schedules.ipc.ts` | Recurring scheduled tasks |
 | `triggers.ipc.ts` | File watcher trigger rules |
 | `n8n.ipc.ts` | n8n workflow automation: Node.js check, install, start/stop, config, workflow list, execute, executions |
+| `skills.ipc.ts` | Skills list/toggle/build prompt/save/delete/browse library/install from library; `SKILLS_GET_BUNDLED_PATH` (userData → resources fallback); `SKILLS_UPDATE_REPOS` git clone/pull with streaming log |
+| `openclaw.ipc.ts` | OpenClaw gateway: status check, install via sudo npm, start/stop process with streaming log |
 
 ### Services (`src/main/services/`)
 
@@ -118,6 +122,8 @@ Every file in the project, organized by module.
 | `integration.service.ts` | External service connections in `.agentdesk/integrations.json`; webhook firing on events |
 | `plugins.service.ts` | npm-compatible packages in `.agentdesk/plugins/{name}/` with `agentdesk-plugin.json` manifests |
 | `n8nBackend.service.ts` | n8n workflow automation: Node.js availability check (`which node` via zsh), npm global install into `userData/n8n-server/`, start/stop local server, REST API calls for workflows and executions; config in `.agentdesk/n8n-config.json` |
+| `skills.service.ts` | `SkillDef` and `LibrarySkill` types; load built-in/custom skills from disk; enable/disable per-agent skills; save/delete custom skills; `browseLibrary()` walks skill repo structure finding SKILL.md files + inlines `rules/*.md`; `installFromLibrary()` installs skill with full rules content; `buildSkillsPrompt()` assembles active skills as `<active_skills>` block |
+| `openclaw.service.ts` | Reads port+token from `~/.openclaw/openclaw.json`; `startGateway()` spawns `openclaw gateway --allow-unconfigured`; `installOpenClaw(password, onLog, onDone)` via `echo password \| sudo -S npm install -g openclaw`; `checkNode` re-exported from n8nBackend |
 
 ---
 
@@ -136,7 +142,7 @@ Every file in the project, organized by module.
 
 | File | Purpose |
 |---|---|
-| `electron.ts` | Typed IPC wrapper — `bridge.workspace.*`, `bridge.agent.*`, `bridge.files.*`, `bridge.ocr.*`, `bridge.pdf.*`, `bridge.index.*`, `bridge.config.*`, `bridge.terminal.*`, `bridge.context.*`, `bridge.globalContext.*`, `bridge.scrape.*`, `bridge.export.*`, `bridge.git.*`, `bridge.versioning.*`, `bridge.memory.*`, `bridge.search.*`, `bridge.tasks.*`, `bridge.schedules.*`, `bridge.triggers.*`, `bridge.usage.*`, `bridge.audit.*`, `bridge.customTools.*`, `bridge.integrations.*`, `bridge.plugins.*`, `bridge.on.*` |
+| `electron.ts` | Typed IPC wrapper — `bridge.workspace.*`, `bridge.agent.*`, `bridge.files.*`, `bridge.ocr.*`, `bridge.pdf.*`, `bridge.index.*`, `bridge.config.*`, `bridge.terminal.*`, `bridge.context.*`, `bridge.globalContext.*`, `bridge.scrape.*`, `bridge.export.*`, `bridge.git.*`, `bridge.versioning.*`, `bridge.memory.*`, `bridge.search.*`, `bridge.tasks.*`, `bridge.schedules.*`, `bridge.triggers.*`, `bridge.usage.*`, `bridge.audit.*`, `bridge.customTools.*`, `bridge.integrations.*`, `bridge.plugins.*`, `bridge.skills.*`, `bridge.openclaw.*`, `bridge.on.*` (includes `onSkillsUpdateLog`, `onOpenclawLog`) |
 
 ### Types (`src/renderer/types/`)
 
@@ -270,10 +276,12 @@ Static JSON/TS data files: model catalogs, template lists, and other read-only d
 
 #### Settings (`components/settings/`)
 
-- `SettingsSheet.tsx` — tabbed: API Keys, RAG Engine, Ollama, n8n, Appearance
+- `SettingsSheet.tsx` — tabbed: API Keys, RAG Engine, Ollama, n8n, Skills, Appearance
 - `VectorDbSettings.tsx` — provider grid, connection config, test, sync, auto-retrieve toggle
 - `OllamaSettings.tsx` — install Ollama, pull/delete models from catalog, Coding Agents section (OpenClaw, Claude, Codex, OpenCode, Droid, Pi) with Node.js detection + install, model creation from training data
 - `N8nPanel.tsx` — mode selector (Run Locally / Connect to Server), install section with live install log, API key config, start/stop server, workflow list, executions list
+- `SkillsPanel.tsx` — two tabs: My Skills (built-in + custom, per-agent toggle, create/delete custom) and Library (browse 6 GitHub repos by domain, AI-generated summary on expand, one-click install, installed badge, Update from GitHub button with live git log)
+- `OpenClawPanel.tsx` — full-screen panel: not-installed state (Node.js checklist, password input, streaming install log); installed state (start/stop gateway, tabs for Control UI webview + log output)
 
 ---
 
@@ -341,6 +349,19 @@ Static JSON/TS data files: model catalogs, template lists, and other read-only d
 - [x] n8n Node.js availability check before install (uses `which node` via zsh to find nvm/brew installs)
 - [x] 3 n8n agent tools: `list_n8n_workflows`, `trigger_n8n_workflow`, `get_n8n_executions`
 - [x] n8n config stored per-workspace at `.agentdesk/n8n-config.json`
+- [x] Skills system: built-in + custom skills injected as `<active_skills>` in agent system prompt
+- [x] Skills Library: browse 6 GitHub repos (skills, claude-skills, agent-skills, marketing, notebooklm-skill, claude-seo) organized by domain
+- [x] Skills Library: AI-generated summary on expand using active agent's provider (works with Ollama local models)
+- [x] Skills Library: one-click install copies full skill (SKILL.md + inlined rules/*.md) into workspace `.agentdesk/skills/`
+- [x] Skills Library: "installed" badge on already-installed skills
+- [x] Skills Library: "Update from GitHub" button with live git clone/pull log streaming
+- [x] Skills Library: auto-fetch repos on first run if no bundled skills found
+- [x] Skills Library: global path stored in localStorage (persists across all workspaces)
+- [x] Skills Library: configurable repo list (add/remove repos via UI)
+- [x] Skills: rules/ subfolder inlining — 38+ Remotion rule files inlined into browse content and installed skill file
+- [x] OpenClaw gateway integration: install, start/stop, embedded Control UI webview
+- [x] OpenClaw: live install log streaming, Node.js prerequisite check
+- [x] OpenClaw: sidebar footer button (Radio icon)
 - [x] Design system support: 58 DESIGN.md files injected as `<design_system>` context, `/design` slash command, Palette toolbar button, active system selector in sidebar
 - [x] Vector DB connections (Chroma, Pinecone, Qdrant, Weaviate)
 - [x] RAG: auto-active when connected, embeds + retrieves top-K context
