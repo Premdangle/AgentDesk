@@ -23,7 +23,7 @@ export interface WorkspaceSettings {
 export interface WorkspaceConfig {
   version: number
   workspaceName: string
-  theme: 'light' | 'dark' | 'system'
+  theme: 'light' | 'dark' | 'system' | 'retro' | 'ocean' | 'forest' | 'sunset' | 'lavender' | 'mocha' | 'midnight' | 'rose' | 'nord' | 'solarized' | 'dracula' | 'slate'
   cryptoSalt: string
   apiKeys: Record<string, ApiKeyEntry>
   settings: WorkspaceSettings

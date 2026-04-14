@@ -1,10 +1,10 @@
-import { useState, useEffect, type ElementType } from 'react'
+import { useState, useEffect, type ElementType, Component, type ReactNode, type ErrorInfo } from 'react'
 import { Dialog, DialogContent, DialogClose, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Eye, EyeOff, ExternalLink, Shield, ShieldOff, ShieldCheck, Info, KeyRound, Database, Bot, Palette, Sparkles, X, Zap, Workflow } from 'lucide-react'
 import { PROVIDERS } from '../../constants/providers'
-import { useSettingsStore } from '../../stores/settingsStore'
+import { useSettingsStore, type Theme } from '../../stores/settingsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { RagSettings } from './RagSettings'
 import { OllamaSettings } from './OllamaSettings'
@@ -13,9 +13,48 @@ import { DesignSystemsPanel } from './DesignSystemsPanel'
 import { N8nPanel } from './N8nPanel'
 import type { ProviderId } from '../../types/provider'
 import { bridge } from '../../bridge/electron'
+import { cn } from '../../lib/utils'
 import { uploadTrainingFile, createFineTuneJob, listFineTuneJobs, FINE_TUNE_BASE_MODELS, type FineTuneJob } from '../../services/fineTune'
 
+class TabErrorBoundary extends Component<{ children: ReactNode; tab: string }, { error: Error | null }> {
+  constructor(props: { children: ReactNode; tab: string }) {
+    super(props)
+    this.state = { error: null }
+  }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error(`[SettingsSheet] Tab "${this.props.tab}" error:`, error, info) }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="p-4 text-sm text-red-500 border border-red-500/30 rounded-lg">
+          <p className="font-medium">Error loading tab</p>
+          <p className="text-xs mt-1 opacity-70">{this.state.error.message}</p>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 type Tab = 'keys' | 'rag' | 'ollama' | 'appearance' | 'privacy' | 'finetune' | 'skills' | 'design' | 'n8n'
+
+const THEME_SWATCHES: Array<{ id: Theme; name: string; bg: string; primary: string }> = [
+  { id: 'system',    name: 'System',    bg: '#e2e8f0', primary: '#3b82f6' },
+  { id: 'light',     name: 'Light',     bg: '#ffffff', primary: '#3b82f6' },
+  { id: 'dark',      name: 'Dark',      bg: '#0f172a', primary: '#60a5fa' },
+  { id: 'retro',     name: 'Retro',     bg: '#000000', primary: '#00e54a' },
+  { id: 'ocean',     name: 'Ocean',     bg: '#0d1f35', primary: '#22d3ee' },
+  { id: 'forest',    name: 'Forest',    bg: '#0d1a0d', primary: '#4ade80' },
+  { id: 'sunset',    name: 'Sunset',    bg: '#1a0f06', primary: '#fb923c' },
+  { id: 'lavender',  name: 'Lavender',  bg: '#f5f0ff', primary: '#a855f7' },
+  { id: 'mocha',     name: 'Mocha',     bg: '#1c1510', primary: '#d97706' },
+  { id: 'midnight',  name: 'Midnight',  bg: '#08080f', primary: '#818cf8' },
+  { id: 'rose',      name: 'Rose',      bg: '#fff1f2', primary: '#f43f5e' },
+  { id: 'nord',      name: 'Nord',      bg: '#2e3440', primary: '#88c0d0' },
+  { id: 'solarized', name: 'Solarized', bg: '#002b36', primary: '#268bd2' },
+  { id: 'dracula',   name: 'Dracula',   bg: '#282a36', primary: '#bd93f9' },
+  { id: 'slate',     name: 'Slate',     bg: '#f1f5f9', primary: '#475569' },
+]
 
 interface Props {
   open: boolean
@@ -294,7 +333,7 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
               { id: 'keys', icon: KeyRound, label: 'API Keys', tip: 'Add and manage API keys for Anthropic, OpenAI, Gemini, Mistral, and Groq. Keys are encrypted on your machine.' },
               { id: 'rag', icon: Database, label: 'RAG Engine', tip: 'AI-powered search over your workspace files. Indexes your code and docs so the agent can retrieve relevant context automatically.' },
               { id: 'ollama', icon: Bot, label: 'Ollama', tip: 'Run local AI models on your Mac using Ollama. No API key needed — everything stays on your device.' },
-              { id: 'appearance', icon: Palette, label: 'Appearance', tip: 'Switch between light/dark/system theme and configure Save Chats to record conversations as a local dataset.' },
+              { id: 'appearance', icon: Palette, label: 'Appearance', tip: 'Choose from 15 themes including Retro, Nord, Dracula, Ocean, and more. Saved per-workspace.' },
               { id: 'privacy', icon: ShieldCheck, label: 'Privacy', tip: 'Control whether AI providers can use your data for training. Privacy Mode ON sends opt-out headers with every request.' },
               { id: 'finetune', icon: Sparkles, label: 'Fine-Tune', tip: 'Use your saved conversations to train a custom AI model on OpenAI. Requires 10+ saved examples.' },
               { id: 'skills', icon: Zap, label: 'Skills', tip: 'Enable superpowers skills per-agent: TDD enforcement, systematic debugging, code review standards, and more.' },
@@ -431,7 +470,8 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
           )}
 
           {/* Appearance tab */}
-          {tab === 'appearance' && workspace && (
+          {tab === 'appearance' && (
+            <TabErrorBoundary tab="appearance">
             <section className="space-y-6">
               <div>
                 <div className="flex items-center justify-between mb-3">
@@ -448,17 +488,28 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                     tips: ['System mode is the default — it follows your Mac appearance setting automatically.'],
                   }} />
                 </div>
-                <div className="flex gap-2">
-                  {(['light', 'dark', 'system'] as const).map((t) => (
-                    <Button
-                      key={t}
-                      size="sm"
-                      variant={theme === t ? 'default' : 'outline'}
-                      onClick={() => setTheme(workspace.path, t)}
-                      className="capitalize"
+                <div className="grid grid-cols-5 gap-2">
+                  {(THEME_SWATCHES).map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => workspace && setTheme(workspace.path, t.id)}
+                      title={t.name}
+                      className={cn(
+                        'flex flex-col items-center gap-1 p-1.5 rounded-lg border-2 transition-all',
+                        theme === t.id
+                          ? 'border-(--color-primary) shadow-sm'
+                          : 'border-(--color-border) hover:border-(--color-muted-foreground)'
+                      )}
                     >
-                      {t}
-                    </Button>
+                      <div
+                        className="w-full h-8 rounded flex items-center justify-center gap-1"
+                        style={{ backgroundColor: t.bg }}
+                      >
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: t.primary }} />
+                        <span className="w-1.5 h-1.5 rounded-full opacity-60" style={{ backgroundColor: t.primary }} />
+                      </div>
+                      <span className="text-[10px] text-muted-foreground leading-none">{t.name}</span>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -504,6 +555,7 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                 )}
               </div>
             </section>
+            </TabErrorBoundary>
           )}
 
           {/* Privacy tab */}

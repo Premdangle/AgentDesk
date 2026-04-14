@@ -30,6 +30,7 @@ function auditLogPath(workspacePath: string): string {
 // ── Write (append-only NDJSON) ──────────────────────────────────────────────
 
 export function logAuditEntry(workspacePath: string, entry: AuditEntry): void {
+  if (!workspacePath) return
   const fp = auditLogPath(workspacePath)
   const dir = path.dirname(fp)
   fs.mkdirSync(dir, { recursive: true })
