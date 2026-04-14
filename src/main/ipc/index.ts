@@ -23,6 +23,9 @@ import { registerSkillsIpc } from './skills.ipc'
 import { registerDesignSystemsIpc } from './designSystems.ipc'
 import { registerN8nIpc } from './n8n.ipc'
 import { registerOpenClawIpc } from './openclaw.ipc'
+import { registerAirllmIpc } from './airllm.ipc'
+import { registerLangchainIpc } from './langchain.ipc'
+import { registerPythonEnvIpc } from './pythonEnv.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -49,4 +52,7 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerDesignSystemsIpc()
   registerN8nIpc()
   registerOpenClawIpc(win)
+  registerAirllmIpc()
+  registerLangchainIpc()
+  registerPythonEnvIpc()
 }

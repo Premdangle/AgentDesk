@@ -1,113 +1,127 @@
 /**
- * OpenAI Fine-Tuning integration.
- * Upload training data → create fine-tuning job → track progress.
+ * Custom Training Backend integration.
+ * Supports any HTTP server that implements the AgentDesk training API contract,
+ * including AirLLM local servers and custom remote backends.
+ *
+ * API contract:
+ *   POST   {serverUrl}/train          → { job_id: string }
+ *   GET    {serverUrl}/status/{jobId} → { status, progress?, model_path?, error? }
+ *   POST   {serverUrl}/cancel/{jobId} → 200 OK
  */
 
 export interface FineTuneJob {
   id: string
-  status: 'validating_files' | 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
   model: string
-  fine_tuned_model: string | null
-  created_at: number
-  finished_at: number | null
-  trained_tokens: number | null
-  error: { message: string } | null
+  fineTunedModelPath: string | null
+  createdAt: number
+  finishedAt: number | null
+  progress: number | null  // 0–100
+  error: string | null
 }
 
-/**
- * Upload a JSONL file to OpenAI for fine-tuning.
- */
-export async function uploadTrainingFile(apiKey: string, jsonlContent: string): Promise<string> {
-  const blob = new Blob([jsonlContent], { type: 'application/jsonl' })
-  const formData = new FormData()
-  formData.append('file', blob, 'train.jsonl')
-  formData.append('purpose', 'fine-tune')
-
-  const res = await fetch('https://api.openai.com/v1/files', {
-    method: 'POST',
-    headers: { 'Authorization': `Bearer ${apiKey}` },
-    body: formData,
-  })
-
-  if (!res.ok) {
-    const err = await res.text()
-    throw new Error(`Upload failed (${res.status}): ${err}`)
-  }
-
-  const data = await res.json() as { id: string }
-  return data.id
-}
-
-/**
- * Create a fine-tuning job.
- */
-export async function createFineTuneJob(
-  apiKey: string,
-  fileId: string,
-  baseModel = 'gpt-4o-mini-2024-07-18',
-  suffix?: string
-): Promise<FineTuneJob> {
-  const body: Record<string, unknown> = {
-    training_file: fileId,
-    model: baseModel,
-  }
-  if (suffix) body.suffix = suffix
-
-  const res = await fetch('https://api.openai.com/v1/fine_tuning/jobs', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  })
-
-  if (!res.ok) {
-    const err = await res.text()
-    throw new Error(`Create job failed (${res.status}): ${err}`)
-  }
-
-  return res.json() as Promise<FineTuneJob>
-}
-
-/**
- * Get fine-tuning job status.
- */
-export async function getFineTuneJob(apiKey: string, jobId: string): Promise<FineTuneJob> {
-  const res = await fetch(`https://api.openai.com/v1/fine_tuning/jobs/${jobId}`, {
-    headers: { 'Authorization': `Bearer ${apiKey}` },
-  })
-
-  if (!res.ok) throw new Error(`Get job failed: ${res.status}`)
-  return res.json() as Promise<FineTuneJob>
-}
-
-/**
- * List recent fine-tuning jobs.
- */
-export async function listFineTuneJobs(apiKey: string, limit = 10): Promise<FineTuneJob[]> {
-  const res = await fetch(`https://api.openai.com/v1/fine_tuning/jobs?limit=${limit}`, {
-    headers: { 'Authorization': `Bearer ${apiKey}` },
-  })
-
-  if (!res.ok) throw new Error(`List jobs failed: ${res.status}`)
-  const data = await res.json() as { data: FineTuneJob[] }
-  return data.data
-}
-
-/**
- * Cancel a fine-tuning job.
- */
-export async function cancelFineTuneJob(apiKey: string, jobId: string): Promise<void> {
-  await fetch(`https://api.openai.com/v1/fine_tuning/jobs/${jobId}/cancel`, {
-    method: 'POST',
-    headers: { 'Authorization': `Bearer ${apiKey}` },
-  })
-}
-
-/** Available base models for fine-tuning */
-export const FINE_TUNE_BASE_MODELS = [
-  { id: 'gpt-4o-mini-2024-07-18', name: 'GPT-4o Mini (cheapest)', cost: '$0.30/1M tokens' },
-  { id: 'gpt-4o-2024-08-06', name: 'GPT-4o (best quality)', cost: '$2.50/1M tokens' },
-  { id: 'gpt-3.5-turbo-0125', name: 'GPT-3.5 Turbo (legacy)', cost: '$0.80/1M tokens' },
+/** Named backend presets */
+export const BACKEND_PRESETS = [
+  {
+    id: 'custom',
+    name: 'Custom HTTP server',
+    url: '',
+    description: 'Your own training server (any framework)',
+    setupCommand: '',
+    docsUrl: '',
+  },
+  {
+    id: 'airllm',
+    name: 'AirLLM (Local)',
+    url: 'http://localhost:8765',
+    description: 'Run large models on your Mac with minimal VRAM',
+    setupCommand: 'pip install airllm && airllm-serve',
+    docsUrl: 'https://github.com/lyogavin/airllm',
+  },
 ]
+
+/** Open-source base models available for fine-tuning */
+export const FINE_TUNE_BASE_MODELS = [
+  { id: 'meta-llama/Meta-Llama-3-8B-Instruct',  name: 'Llama 3 8B',    note: 'Fast, good for most tasks' },
+  { id: 'meta-llama/Meta-Llama-3-70B-Instruct', name: 'Llama 3 70B',   note: 'Best quality, needs GPU' },
+  { id: 'mistralai/Mistral-7B-Instruct-v0.3',   name: 'Mistral 7B',    note: 'Strong open-source EU model' },
+  { id: 'microsoft/Phi-3-mini-4k-instruct',      name: 'Phi-3 Mini',    note: 'Small, runs on low compute' },
+  { id: 'custom',                                name: 'Custom model…', note: 'Enter any HuggingFace model ID' },
+]
+
+function authHeaders(apiKey: string): Record<string, string> {
+  const h: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (apiKey) h['Authorization'] = `Bearer ${apiKey}`
+  return h
+}
+
+/**
+ * Submit a fine-tuning job to the training server.
+ * Returns the job ID.
+ */
+export async function submitFineTuneJob(
+  serverUrl: string,
+  apiKey: string,
+  jsonlContent: string,
+  model: string,
+  workspaceName = ''
+): Promise<string> {
+  const url = serverUrl.replace(/\/$/, '')
+  const res = await fetch(`${url}/train`, {
+    method: 'POST',
+    headers: authHeaders(apiKey),
+    body: JSON.stringify({ model, training_data: jsonlContent, workspace: workspaceName }),
+  })
+  if (!res.ok) {
+    const err = await res.text()
+    throw new Error(`Submit failed (${res.status}): ${err}`)
+  }
+  const data = await res.json() as { job_id: string }
+  return data.job_id
+}
+
+/**
+ * Poll the status of a fine-tuning job.
+ */
+export async function getFineTuneJob(
+  serverUrl: string,
+  apiKey: string,
+  jobId: string
+): Promise<FineTuneJob> {
+  const url = serverUrl.replace(/\/$/, '')
+  const res = await fetch(`${url}/status/${jobId}`, {
+    headers: authHeaders(apiKey),
+  })
+  if (!res.ok) throw new Error(`Status check failed: ${res.status}`)
+  const data = await res.json() as {
+    status: FineTuneJob['status']
+    progress?: number
+    model_path?: string
+    error?: string
+  }
+  return {
+    id: jobId,
+    status: data.status,
+    model: '',
+    fineTunedModelPath: data.model_path ?? null,
+    createdAt: Date.now(),
+    finishedAt: data.status === 'completed' || data.status === 'failed' ? Date.now() : null,
+    progress: data.progress ?? null,
+    error: data.error ?? null,
+  }
+}
+
+/**
+ * Cancel a running fine-tuning job.
+ */
+export async function cancelFineTuneJob(
+  serverUrl: string,
+  apiKey: string,
+  jobId: string
+): Promise<void> {
+  const url = serverUrl.replace(/\/$/, '')
+  await fetch(`${url}/cancel/${jobId}`, {
+    method: 'POST',
+    headers: authHeaders(apiKey),
+  })
+}

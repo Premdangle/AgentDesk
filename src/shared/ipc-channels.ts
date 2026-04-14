@@ -243,6 +243,28 @@ export const IPC = {
   N8N_LIST_WORKFLOWS: 'n8n:listWorkflows',
   N8N_EXECUTE_WORKFLOW: 'n8n:executeWorkflow',
   N8N_LIST_EXECUTIONS: 'n8n:listExecutions',
+
+  // Shared Python environment bootstrap
+  PYTHON_ENV_STATUS: 'pythonEnv:status',
+  PYTHON_ENV_INSTALL_BREW: 'pythonEnv:installBrew',
+  PYTHON_ENV_INSTALL_PYTHON: 'pythonEnv:installPython',
+  PYTHON_ENV_ENSURE_VENV: 'pythonEnv:ensureVenv',
+
+  // LangChain / LangGraph local server
+  LANGCHAIN_CHECK_PYTHON: 'langchain:checkPython',
+  LANGCHAIN_IS_INSTALLED: 'langchain:isInstalled',
+  LANGCHAIN_INSTALL: 'langchain:install',
+  LANGCHAIN_START: 'langchain:start',
+  LANGCHAIN_STOP: 'langchain:stop',
+  LANGCHAIN_STATUS: 'langchain:status',
+
+  // AirLLM local training server
+  AIRLLM_CHECK_PYTHON: 'airllm:checkPython',
+  AIRLLM_IS_INSTALLED: 'airllm:isInstalled',
+  AIRLLM_INSTALL: 'airllm:install',
+  AIRLLM_START: 'airllm:start',
+  AIRLLM_STOP: 'airllm:stop',
+  AIRLLM_STATUS: 'airllm:status',
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]

@@ -361,6 +361,31 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       required: [],
     },
   },
+  // ── LangChain / LangGraph tools ───────────────────────────────────────────
+  {
+    name: 'call_langchain',
+    description: 'Invoke a LangChain chain via a LangServe endpoint. Returns the chain output.',
+    parameters: {
+      type: 'object',
+      properties: {
+        chain_name: { type: 'string', description: 'Name of the chain/route on the LangServe server (e.g. "summarize", "qa")' },
+        input: { type: 'string', description: 'Input text or JSON string to pass to the chain' },
+      },
+      required: ['chain_name', 'input'],
+    },
+  },
+  {
+    name: 'call_langgraph',
+    description: 'Run a LangGraph workflow and return its output. Useful for multi-step agent pipelines.',
+    parameters: {
+      type: 'object',
+      properties: {
+        graph_name: { type: 'string', description: 'Name/ID of the LangGraph workflow to invoke' },
+        input: { type: 'string', description: 'Input text or JSON string to pass to the graph' },
+      },
+      required: ['graph_name', 'input'],
+    },
+  },
 ]
 
 export function needsPermission(toolName: string): boolean {
@@ -808,6 +833,54 @@ export async function executeTool(
           return `  ${e.id}  ${e.status.padEnd(8)}  ${ago}m ago  workflow:${e.workflowId}`
         }).join('\n')
         return { id, content: `Recent n8n Executions:\n  ID            Status    Started    Workflow\n${rows}`, isError: false }
+      }
+
+      // ── LangChain ──────────────────────────────────────────────────────────
+
+      case 'call_langchain': {
+        const chainName = args['chain_name'] as string
+        const input = args['input'] as string
+        if (!chainName || input === undefined) return { id, content: 'Error: call_langchain requires "chain_name" and "input"', isError: true }
+        const _lcCfg = await bridge.config.get(workspacePath).catch(() => null)
+        const _lcSettings = _lcCfg?.settings as unknown as Record<string, string> | undefined
+        const lcUrl = _lcSettings?.langchainUrl ?? null
+        const lcKey = _lcSettings?.langchainKey ?? null
+        if (!lcUrl) return { id, content: 'LangChain server URL not configured. Open Settings → LangChain.', isError: true }
+        const base = (lcUrl as string).replace(/\/$/, '')
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+        if (lcKey) headers['Authorization'] = `Bearer ${lcKey}`
+        let body: unknown
+        try { body = JSON.parse(input) } catch { body = { input } }
+        const res = await fetch(`${base}/${chainName}/invoke`, { method: 'POST', headers, body: JSON.stringify({ input: body }) })
+        if (!res.ok) return { id, content: `LangChain error (${res.status}): ${await res.text()}`, isError: true }
+        const data = await res.json() as { output?: unknown }
+        const out = typeof data.output === 'string' ? data.output : JSON.stringify(data.output ?? data, null, 2)
+        return { id, content: out, isError: false }
+      }
+
+      case 'call_langgraph': {
+        const graphName = args['graph_name'] as string
+        const input = args['input'] as string
+        if (!graphName || input === undefined) return { id, content: 'Error: call_langgraph requires "graph_name" and "input"', isError: true }
+        const _lgCfg = await bridge.config.get(workspacePath).catch(() => null)
+        const _lgSettings = _lgCfg?.settings as unknown as Record<string, string> | undefined
+        const lgUrl = _lgSettings?.langgraphUrl ?? null
+        const lgKey = _lgSettings?.langgraphKey ?? null
+        if (!lgUrl) return { id, content: 'LangGraph server URL not configured. Open Settings → LangChain.', isError: true }
+        const base = (lgUrl as string).replace(/\/$/, '')
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+        if (lgKey) headers['Authorization'] = `Bearer ${lgKey}`
+        let body: unknown
+        try { body = JSON.parse(input) } catch { body = { input } }
+        const res = await fetch(`${base}/runs/stream`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ assistant_id: graphName, input: body }),
+        })
+        if (!res.ok) return { id, content: `LangGraph error (${res.status}): ${await res.text()}`, isError: true }
+        const data = await res.json() as { output?: unknown }
+        const out = typeof data.output === 'string' ? data.output : JSON.stringify(data.output ?? data, null, 2)
+        return { id, content: out, isError: false }
       }
 
       default: {

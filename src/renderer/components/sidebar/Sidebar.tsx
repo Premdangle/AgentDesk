@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react'
-import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X, Palette, Workflow, DatabaseZap, Radio } from 'lucide-react'
+import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, BarChart3, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X, Palette, Workflow, DatabaseZap, Radio, Cpu } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '../ui/dialog'
 
 interface FeatureInfoData {
@@ -98,7 +98,7 @@ import { useN8nStore } from '../../stores/n8nStore'
 import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
 
-export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'admin' | 'data' | 'openclaw' | null
+export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'admin' | 'data' | 'openclaw' | 'airllm' | 'langchain' | null
 
 interface Props {
   activePanel?: SidebarPanel
@@ -538,6 +538,12 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
         </Button>
         <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'openclaw' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('openclaw')}>
           <Radio className="w-3.5 h-3.5" /> OpenClaw
+        </Button>
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'airllm' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('airllm')}>
+          <Cpu className="w-3.5 h-3.5" /> AirLLM
+        </Button>
+        <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'langchain' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('langchain')}>
+          <Workflow className="w-3.5 h-3.5" /> LangChain
         </Button>
         <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-xs" onClick={() => setSettingsOpen(true)}>
           <Settings className="w-3.5 h-3.5" /> Settings

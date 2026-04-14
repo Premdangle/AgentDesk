@@ -14,7 +14,8 @@ import { N8nPanel } from './N8nPanel'
 import type { ProviderId } from '../../types/provider'
 import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
-import { uploadTrainingFile, createFineTuneJob, listFineTuneJobs, FINE_TUNE_BASE_MODELS, type FineTuneJob } from '../../services/fineTune'
+import { submitFineTuneJob, getFineTuneJob, FINE_TUNE_BASE_MODELS, BACKEND_PRESETS, type FineTuneJob } from '../../services/fineTune'
+import { LangChainPanel } from './LangChainPanel'
 
 class TabErrorBoundary extends Component<{ children: ReactNode; tab: string }, { error: Error | null }> {
   constructor(props: { children: ReactNode; tab: string }) {
@@ -36,7 +37,7 @@ class TabErrorBoundary extends Component<{ children: ReactNode; tab: string }, {
   }
 }
 
-type Tab = 'keys' | 'rag' | 'ollama' | 'appearance' | 'privacy' | 'finetune' | 'skills' | 'design' | 'n8n'
+type Tab = 'keys' | 'rag' | 'ollama' | 'appearance' | 'privacy' | 'finetune' | 'skills' | 'design' | 'n8n' | 'langchain'
 
 const THEME_SWATCHES: Array<{ id: Theme; name: string; bg: string; primary: string }> = [
   { id: 'system',    name: 'System',    bg: '#e2e8f0', primary: '#3b82f6' },
@@ -153,13 +154,46 @@ function TrainingDataPanel({ stats, onClear, workspacePath }: {
   onClear: () => void
   workspacePath: string | null
 }) {
-  const { getDecryptedKey } = useSettingsStore()
   const [exporting, setExporting] = useState(false)
   const [exportResult, setExportResult] = useState('')
   const [fineTuning, setFineTuning] = useState(false)
   const [ftStatus, setFtStatus] = useState('')
   const [ftModel, setFtModel] = useState(FINE_TUNE_BASE_MODELS[0].id)
-  const [ftJobs, setFtJobs] = useState<FineTuneJob[]>([])
+  const [customModelId, setCustomModelId] = useState('')
+  const [backendPreset, setBackendPreset] = useState(BACKEND_PRESETS[0].id)
+  const [serverUrl, setServerUrl] = useState('')
+  const [serverKey, setServerKey] = useState('')
+  const [activeJob, setActiveJob] = useState<FineTuneJob | null>(null)
+  const [serverSaved, setServerSaved] = useState(false)
+
+  // Load saved server config
+  useEffect(() => {
+    if (!workspacePath) return
+    bridge.config.get(workspacePath).then((cfg) => {
+      const s = cfg?.settings as unknown as Record<string, string> | undefined
+      if (s?.trainingServerUrl) setServerUrl(s.trainingServerUrl)
+      if (s?.trainingServerKey) setServerKey(s.trainingServerKey)
+      if (s?.trainingBackendPreset) setBackendPreset(s.trainingBackendPreset)
+    }).catch(() => {})
+  }, [workspacePath])
+
+  // Apply preset defaults when switching
+  function handlePresetChange(presetId: string) {
+    setBackendPreset(presetId)
+    const preset = BACKEND_PRESETS.find((p) => p.id === presetId)
+    if (preset?.url) setServerUrl(preset.url)
+  }
+
+  async function handleSaveServer() {
+    if (!workspacePath) return
+    await Promise.all([
+      bridge.config.setSetting(workspacePath, 'trainingServerUrl', serverUrl),
+      bridge.config.setSetting(workspacePath, 'trainingServerKey', serverKey),
+      bridge.config.setSetting(workspacePath, 'trainingBackendPreset', backendPreset),
+    ])
+    setServerSaved(true)
+    setTimeout(() => setServerSaved(false), 2000)
+  }
 
   async function handleExport() {
     if (!workspacePath) return
@@ -176,58 +210,101 @@ function TrainingDataPanel({ stats, onClear, workspacePath }: {
 
   async function handleFineTune() {
     if (!workspacePath) return
+    const effectiveUrl = serverUrl.trim()
+    if (!effectiveUrl) {
+      setFtStatus('Configure a training server URL above first.')
+      return
+    }
+    const effectiveModel = ftModel === 'custom' ? customModelId.trim() : ftModel
+    if (!effectiveModel) {
+      setFtStatus('Enter a custom model ID.')
+      return
+    }
     setFineTuning(true)
     setFtStatus('Exporting training data...')
     try {
-      // 1. Export bundle
       const bundle = await bridge.training.exportBundle(workspacePath)
       if (bundle.totalExamples < 10) {
         setFtStatus('Need at least 10 training examples. Chat more first.')
         setFineTuning(false)
         return
       }
-
-      // 2. Read the merged JSONL
       setFtStatus('Reading training file...')
       const file = await bridge.files.read(workspacePath, '.agentdesk/training-export/train.jsonl')
-
-      // 3. Get OpenAI key
-      setFtStatus('Uploading to OpenAI...')
-      const apiKey = await getDecryptedKey(workspacePath, 'openai' as ProviderId)
-      if (!apiKey) {
-        setFtStatus('No OpenAI API key. Add one in API Keys tab.')
-        setFineTuning(false)
-        return
+      setFtStatus('Submitting to training server...')
+      const jobId = await submitFineTuneJob(effectiveUrl, serverKey, file.content, effectiveModel)
+      setFtStatus(`Job submitted (${jobId}). Polling status...`)
+      // Poll for status
+      const poll = async () => {
+        try {
+          const job = await getFineTuneJob(effectiveUrl, serverKey, jobId)
+          setActiveJob(job)
+          if (job.status === 'pending' || job.status === 'running') {
+            const pct = job.progress != null ? ` ${job.progress}%` : ''
+            setFtStatus(`Training ${job.status}${pct} — checking again in 5s…`)
+            setTimeout(poll, 5000)
+          } else if (job.status === 'completed') {
+            setFtStatus(`✓ Training complete! Model: ${job.fineTunedModelPath ?? 'check your server'}`)
+            setFineTuning(false)
+          } else {
+            setFtStatus(`✗ Training ${job.status}: ${job.error ?? 'unknown error'}`)
+            setFineTuning(false)
+          }
+        } catch {
+          setFtStatus('Could not reach training server for status update.')
+          setFineTuning(false)
+        }
       }
-
-      // 4. Upload file
-      const fileId = await uploadTrainingFile(apiKey, file.content)
-      setFtStatus(`File uploaded (${fileId}). Creating fine-tune job...`)
-
-      // 5. Create job
-      const job = await createFineTuneJob(apiKey, fileId, ftModel, 'agentdesk')
-      setFtStatus(`Job created: ${job.id} (${job.status}). Check back in ~10-30 min.`)
-
-      // 6. Refresh jobs list
-      const jobs = await listFineTuneJobs(apiKey)
-      setFtJobs(jobs)
+      setTimeout(poll, 5000)
     } catch (err) {
       setFtStatus(`Error: ${err instanceof Error ? err.message : String(err)}`)
+      setFineTuning(false)
     }
-    setFineTuning(false)
   }
 
-  // Load existing fine-tune jobs
+  const selectedPreset = BACKEND_PRESETS.find((p) => p.id === backendPreset)
+  const [airllmInstalled, setAirllmInstalled] = useState<boolean | null>(null)
+  const [airllmRunning, setAirllmRunning] = useState(false)
+  const [airllmInstalling, setAirllmInstalling] = useState(false)
+  const [airllmStarting, setAirllmStarting] = useState(false)
+  const [airllmLog, setAirllmLog] = useState<string[]>([])
+  const [pythonFound, setPythonFound] = useState<boolean | null>(null)
+
+  // Check AirLLM state whenever AirLLM preset is selected
   useEffect(() => {
-    if (!workspacePath) return
-    getDecryptedKey(workspacePath, 'openai' as ProviderId).then(async (key) => {
-      if (!key) return
-      try {
-        const jobs = await listFineTuneJobs(key, 5)
-        setFtJobs(jobs)
-      } catch { /* ok */ }
-    }).catch(() => {})
-  }, [workspacePath, getDecryptedKey])
+    if (backendPreset !== 'airllm') return
+    bridge.airllm.checkPython().then((r) => setPythonFound(r.found)).catch(() => setPythonFound(false))
+    bridge.airllm.isInstalled().then((r) => setAirllmInstalled(r.installed)).catch(() => setAirllmInstalled(false))
+    bridge.airllm.status().then((r) => setAirllmRunning(r.running)).catch(() => {})
+  }, [backendPreset])
+
+  // Subscribe to install progress logs
+  useEffect(() => {
+    const unsub = bridge.on.airllmInstallProgress((msg) => setAirllmLog((l) => [...l.slice(-50), msg]))
+    const unsub2 = bridge.on.airllmServerLog((msg) => setAirllmLog((l) => [...l.slice(-50), msg]))
+    return () => { unsub(); unsub2() }
+  }, [])
+
+  async function handleAirllmInstall() {
+    setAirllmInstalling(true)
+    setAirllmLog([])
+    const r = await bridge.airllm.install()
+    setAirllmInstalled(r.ok)
+    setAirllmInstalling(false)
+  }
+
+  async function handleAirllmStart() {
+    setAirllmStarting(true)
+    setAirllmLog([])
+    const r = await bridge.airllm.start()
+    setAirllmRunning(r.ok)
+    setAirllmStarting(false)
+  }
+
+  async function handleAirllmStop() {
+    await bridge.airllm.stop()
+    setAirllmRunning(false)
+  }
 
   return (
     <div className="rounded-md bg-[var(--color-muted)]/30 p-3 text-xs space-y-3">
@@ -246,33 +323,169 @@ function TrainingDataPanel({ stats, onClear, workspacePath }: {
       </div>
       {exportResult && <p className="text-[10px] text-green-500">{exportResult}</p>}
 
-      {/* OpenAI Fine-Tune */}
-      <div className="border-t border-[var(--color-border)] pt-2">
-        <p className="font-medium mb-1">Fine-Tune on OpenAI</p>
-        <p className="text-[var(--color-muted-foreground)] mb-2">Upload your training data and create a custom GPT model.</p>
-        <div className="flex gap-2 items-end">
-          <select value={ftModel} onChange={(e) => setFtModel(e.target.value)} className="flex-1 text-[10px] bg-transparent border border-[var(--color-border)] rounded px-1.5 py-1">
-            {FINE_TUNE_BASE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name} — {m.cost}</option>)}
-          </select>
-          <Button size="sm" className="text-[10px] h-6 px-2" onClick={handleFineTune} disabled={fineTuning || stats.totalExamples < 10}>
-            {fineTuning ? 'Working...' : 'Fine-Tune'}
-          </Button>
+      {/* Training Server Config */}
+      <div className="border-t border-[var(--color-border)] pt-2 space-y-2">
+        <p className="font-medium">Training Server</p>
+        <div className="flex gap-1">
+          {BACKEND_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => handlePresetChange(p.id)}
+              className={cn(
+                'flex-1 text-[10px] py-1 px-1.5 rounded border transition-colors',
+                backendPreset === p.id
+                  ? 'border-[var(--color-primary)] text-[var(--color-primary)] bg-[var(--color-primary)]/10'
+                  : 'border-[var(--color-border)] text-muted-foreground hover:text-[var(--color-foreground)]'
+              )}
+            >
+              {p.name}
+            </button>
+          ))}
         </div>
-        {stats.totalExamples < 10 && <p className="text-[10px] text-yellow-500 mt-1">Need at least 10 examples (have {stats.totalExamples})</p>}
-        {ftStatus && <p className="text-[10px] text-blue-500 mt-1">{ftStatus}</p>}
+        {backendPreset === 'airllm' && (
+          <div className="rounded-lg border border-[var(--color-border)] p-2.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <p className="font-medium text-[11px]">AirLLM Local Server</p>
+              {airllmRunning
+                ? <span className="text-[10px] text-green-500 font-medium">● Running on :8765</span>
+                : <span className="text-[10px] text-muted-foreground">● Stopped</span>}
+            </div>
+            <p className="text-[10px] text-muted-foreground">Runs 70B+ models on your Mac with minimal VRAM. Requires Python 3.9+.</p>
+
+            {/* Python check */}
+            {pythonFound === false && (
+              <div className="text-[10px] text-red-400 flex items-center gap-1">
+                ✗ Python 3.9+ not found —{' '}
+                <a href="#" onClick={(e) => { e.preventDefault(); require('electron').shell.openExternal('https://www.python.org/downloads/') }} className="underline">install Python</a>
+              </div>
+            )}
+            {pythonFound === true && (
+              <div className="text-[10px] text-green-500">✓ Python found</div>
+            )}
+
+            {/* Step 1: Install */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <p className="text-[10px] font-medium">
+                  {airllmInstalled ? '✓ AirLLM installed' : 'Step 1 — Install AirLLM'}
+                </p>
+                {!airllmInstalled && (
+                  <button
+                    onClick={handleAirllmInstall}
+                    disabled={airllmInstalling || pythonFound === false}
+                    className="text-[10px] px-2 py-0.5 rounded border border-blue-500/50 text-blue-500 hover:bg-blue-500/10 transition-colors disabled:opacity-50"
+                  >
+                    {airllmInstalling ? 'Installing…' : 'Install'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Step 2: Start/Stop server */}
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] font-medium">
+                {airllmRunning ? 'Server running' : 'Step 2 — Start server'}
+              </p>
+              <div className="flex gap-1">
+                {!airllmRunning ? (
+                  <button
+                    onClick={handleAirllmStart}
+                    disabled={airllmStarting || !airllmInstalled}
+                    className="text-[10px] px-2 py-0.5 rounded border border-green-500/50 text-green-500 hover:bg-green-500/10 transition-colors disabled:opacity-50"
+                  >
+                    {airllmStarting ? 'Starting…' : 'Start'}
+                  </button>
+                ) : (
+                  <button
+                    onClick={handleAirllmStop}
+                    className="text-[10px] px-2 py-0.5 rounded border border-red-500/50 text-red-400 hover:bg-red-500/10 transition-colors"
+                  >
+                    Stop
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Install/server log */}
+            {airllmLog.length > 0 && (
+              <div className="rounded bg-black/30 px-2 py-1.5 font-mono text-[10px] text-green-400 max-h-24 overflow-y-auto space-y-0.5">
+                {airllmLog.slice(-20).map((l, i) => <div key={i}>{l}</div>)}
+              </div>
+            )}
+          </div>
+        )}
+        <input
+          type="text"
+          value={serverUrl}
+          onChange={(e) => setServerUrl(e.target.value)}
+          placeholder="http://localhost:8765"
+          className="w-full text-[10px] bg-transparent border border-[var(--color-border)] rounded px-2 py-1 placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-[var(--color-ring)]"
+        />
+        <div className="flex gap-1">
+          <input
+            type="password"
+            value={serverKey}
+            onChange={(e) => setServerKey(e.target.value)}
+            placeholder="API key (optional)"
+            className="flex-1 text-[10px] bg-transparent border border-[var(--color-border)] rounded px-2 py-1 placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-[var(--color-ring)]"
+          />
+          <button
+            onClick={handleSaveServer}
+            className={cn(
+              'text-[10px] px-2 py-1 rounded border transition-colors shrink-0',
+              serverSaved ? 'border-green-500/50 text-green-500' : 'border-[var(--color-border)] text-muted-foreground hover:text-[var(--color-foreground)]'
+            )}
+          >
+            {serverSaved ? '✓' : 'Save'}
+          </button>
+        </div>
       </div>
 
-      {/* Recent fine-tune jobs */}
-      {ftJobs.length > 0 && (
-        <div className="border-t border-[var(--color-border)] pt-2">
-          <p className="font-medium mb-1">Recent Fine-Tune Jobs</p>
-          {ftJobs.slice(0, 3).map((job) => (
-            <div key={job.id} className="flex items-center gap-2 py-1">
-              <span className={`w-1.5 h-1.5 rounded-full ${job.status === 'succeeded' ? 'bg-green-500' : job.status === 'failed' ? 'bg-red-500' : 'bg-yellow-500 animate-pulse'}`} />
-              <span className="truncate flex-1">{job.fine_tuned_model || job.model}</span>
-              <span className="text-[var(--color-muted-foreground)]">{job.status}</span>
-            </div>
+      {/* Model + Fine-Tune */}
+      <div className="border-t border-[var(--color-border)] pt-2 space-y-2">
+        <p className="font-medium">Base Model</p>
+        <select
+          value={ftModel}
+          onChange={(e) => setFtModel(e.target.value)}
+          className="w-full text-[10px] bg-transparent border border-[var(--color-border)] rounded px-1.5 py-1"
+        >
+          {FINE_TUNE_BASE_MODELS.map((m) => (
+            <option key={m.id} value={m.id}>{m.name} — {m.note}</option>
           ))}
+        </select>
+        {ftModel === 'custom' && (
+          <input
+            type="text"
+            value={customModelId}
+            onChange={(e) => setCustomModelId(e.target.value)}
+            placeholder="e.g. meta-llama/Meta-Llama-3-8B-Instruct"
+            className="w-full text-[10px] bg-transparent border border-[var(--color-border)] rounded px-2 py-1 placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-[var(--color-ring)]"
+          />
+        )}
+        <Button
+          size="sm"
+          className="text-[10px] h-6 px-2 w-full"
+          onClick={handleFineTune}
+          disabled={fineTuning || stats.totalExamples < 10}
+        >
+          {fineTuning ? 'Training…' : 'Start Fine-Tune'}
+        </Button>
+        {stats.totalExamples < 10 && (
+          <p className="text-[10px] text-yellow-500">Need at least 10 examples (have {stats.totalExamples})</p>
+        )}
+        {ftStatus && <p className="text-[10px] text-blue-500">{ftStatus}</p>}
+      </div>
+
+      {/* Active job progress */}
+      {activeJob && activeJob.progress != null && (
+        <div className="border-t border-[var(--color-border)] pt-2">
+          <div className="flex items-center justify-between text-[10px] text-muted-foreground mb-1">
+            <span>Training progress</span>
+            <span>{activeJob.progress}%</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-[var(--color-muted)] overflow-hidden">
+            <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${activeJob.progress}%` }} />
+          </div>
         </div>
       )}
     </div>
@@ -335,10 +548,11 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
               { id: 'ollama', icon: Bot, label: 'Ollama', tip: 'Run local AI models on your Mac using Ollama. No API key needed — everything stays on your device.' },
               { id: 'appearance', icon: Palette, label: 'Appearance', tip: 'Choose from 15 themes including Retro, Nord, Dracula, Ocean, and more. Saved per-workspace.' },
               { id: 'privacy', icon: ShieldCheck, label: 'Privacy', tip: 'Control whether AI providers can use your data for training. Privacy Mode ON sends opt-out headers with every request.' },
-              { id: 'finetune', icon: Sparkles, label: 'Fine-Tune', tip: 'Use your saved conversations to train a custom AI model on OpenAI. Requires 10+ saved examples.' },
+              { id: 'finetune', icon: Sparkles, label: 'Fine-Tune', tip: 'Train a custom model on your own backend (AirLLM, custom server) using saved conversations. Supports Llama 3, Mistral, Phi-3, and any HuggingFace model.' },
               { id: 'skills', icon: Zap, label: 'Skills', tip: 'Enable superpowers skills per-agent: TDD enforcement, systematic debugging, code review standards, and more.' },
               { id: 'design', icon: Palette, label: 'Design', tip: 'Inject a brand design system (Airbnb, Vercel, Stripe, Spotify, 58 total) into every AI message to generate pixel-perfect UI.' },
               { id: 'n8n', icon: Workflow, label: 'n8n', tip: 'Start a local n8n automation server and let agents trigger workflows across 400+ integrations.' },
+              { id: 'langchain', icon: Workflow, label: 'LangChain', tip: 'Connect to LangChain (LangServe) and LangGraph servers. Adds call_langchain and call_langgraph agent tools.' },
             ] as { id: Tab; icon: ElementType; label: string; tip: string }[]).map(({ id, icon: Icon, label, tip }) => (
               <div key={id} className="flex items-center gap-1">
                 <button
@@ -807,14 +1021,14 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                     } as FeatureInfoData,
                   },
                   {
-                    step: '3', label: 'Fine-Tune on OpenAI', done: false,
-                    desc: 'Upload your examples and train a custom model (10–30 min). Requires an OpenAI API key.',
+                    step: '3', label: 'Fine-Tune on Your Server', done: false,
+                    desc: 'Configure your training backend below (AirLLM local or custom server), choose a base model, and click Start Fine-Tune.',
                     info: {
-                      title: 'Step 3 — Fine-Tune on OpenAI',
-                      summary: 'AgentDesk merges all your JSONL files, uploads them to the OpenAI Files API, and creates a fine-tuning job. After 10–30 minutes, you get a custom model ID you can use anywhere.',
-                      useCases: ['Get a model that already knows your codebase conventions', 'Shorter system prompts — bake your instructions into the weights', 'Lower cost: a fine-tuned GPT-4o mini often outperforms base GPT-4o for your tasks'],
-                      howItWorks: '1) Export bundle merges all JSONL into train.jsonl. 2) File uploaded via POST /v1/files. 3) Job created via POST /v1/fine_tuning/jobs. 4) OpenAI trains async — you get a model ID like ft:gpt-4o-mini:org::abc123.',
-                      tips: ['Requires an OpenAI API key even if you use Anthropic for chat.', 'The resulting model ID can be used as a custom model in the model selector.', 'GPT-4o mini fine-tuned ≈ GPT-4o base, at ~10× lower cost per token.'],
+                      title: 'Step 3 — Fine-Tune on Your Server',
+                      summary: 'AgentDesk exports your JSONL, sends it to your training server, and polls for completion. Supports AirLLM for local Mac training or any custom server that implements the AgentDesk training API contract.',
+                      useCases: ['Train Llama 3, Mistral, or Phi-3 on your own hardware — no data leaves your machine', 'Use AirLLM to run 70B models on a Mac with minimal VRAM via layer segmentation', 'Point at a cloud GPU server (RunPod, Modal) for fast training'],
+                      howItWorks: 'POST {serverUrl}/train with { model, training_data (JSONL), workspace }. Poll GET {serverUrl}/status/{jobId} for progress. Server returns model_path when done.',
+                      tips: ['AirLLM (pip install airllm && airllm-serve) auto-fills the URL to localhost:8765.', 'Your server must implement the 3-endpoint contract: /train, /status/{jobId}, /cancel/{jobId}.', 'The JSONL format is standard OpenAI fine-tune format — compatible with Axolotl, LLaMA-Factory, Unsloth.'],
                     } as FeatureInfoData,
                   },
                 ] as Array<{ step: string; label: string; desc: string; done: boolean; info: FeatureInfoData }>).map((s, idx, arr) => (
@@ -914,6 +1128,17 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                 <p className="text-xs text-[var(--color-muted-foreground)] mt-0.5">Start a local n8n server and let agents trigger workflows across 400+ integrations.</p>
               </div>
               <N8nPanel />
+            </section>
+          )}
+
+          {/* LangChain / LangGraph tab */}
+          {tab === 'langchain' && (
+            <section className="space-y-4">
+              <div>
+                <p className="text-sm font-semibold">LangChain &amp; LangGraph</p>
+                <p className="text-xs text-[var(--color-muted-foreground)] mt-0.5">Connect to LangServe chains and LangGraph workflows. Agents can call them as tools.</p>
+              </div>
+              <LangChainPanel />
             </section>
           )}
             </div>{/* space-y-6 */}

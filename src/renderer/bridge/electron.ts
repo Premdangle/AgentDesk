@@ -405,6 +405,47 @@ export const bridge = {
       invoke<boolean>(IPC.OPENCLAW_INSTALL, { password }),
   },
 
+  pythonEnv: {
+    status: () =>
+      invoke<{ brewFound: boolean; brewPath: string | null; pythonFound: boolean; pythonPath: string | null; pythonVersion: string | null; venvReady: boolean }>(IPC.PYTHON_ENV_STATUS),
+    installBrew: (password: string) =>
+      invoke<{ ok: boolean; error?: string }>(IPC.PYTHON_ENV_INSTALL_BREW, password),
+    installPython: () =>
+      invoke<{ ok: boolean; error?: string }>(IPC.PYTHON_ENV_INSTALL_PYTHON),
+    ensureVenv: () =>
+      invoke<{ ok: boolean; venvPython?: string; error?: string }>(IPC.PYTHON_ENV_ENSURE_VENV),
+  },
+
+  langchain: {
+    checkPython: () =>
+      invoke<{ found: boolean; path: string | null }>(IPC.LANGCHAIN_CHECK_PYTHON),
+    isInstalled: () =>
+      invoke<{ installed: boolean }>(IPC.LANGCHAIN_IS_INSTALLED),
+    install: () =>
+      invoke<{ ok: boolean }>(IPC.LANGCHAIN_INSTALL),
+    start: (workspacePath: string) =>
+      invoke<{ ok: boolean }>(IPC.LANGCHAIN_START, workspacePath),
+    stop: () =>
+      invoke<{ ok: boolean }>(IPC.LANGCHAIN_STOP),
+    status: () =>
+      invoke<{ running: boolean; port: number }>(IPC.LANGCHAIN_STATUS),
+  },
+
+  airllm: {
+    checkPython: () =>
+      invoke<{ found: boolean; path: string | null }>(IPC.AIRLLM_CHECK_PYTHON),
+    isInstalled: () =>
+      invoke<{ installed: boolean }>(IPC.AIRLLM_IS_INSTALLED),
+    install: () =>
+      invoke<{ ok: boolean }>(IPC.AIRLLM_INSTALL),
+    start: () =>
+      invoke<{ ok: boolean }>(IPC.AIRLLM_START),
+    stop: () =>
+      invoke<{ ok: boolean }>(IPC.AIRLLM_STOP),
+    status: () =>
+      invoke<{ running: boolean; port: number }>(IPC.AIRLLM_STATUS),
+  },
+
   n8n: {
     checkNode: () =>
       invoke<{ found: boolean; version?: string; path?: string }>(IPC.N8N_CHECK_NODE),
@@ -437,6 +478,16 @@ export const bridge = {
       window.electron.on(IPC.OPENCLAW_LOG, listener as (...args: unknown[]) => void),
     skillsUpdateLog: (listener: (msg: string) => void) =>
       window.electron.on('skills:updateLog', listener as (...args: unknown[]) => void),
+    airllmInstallProgress: (listener: (msg: string) => void) =>
+      window.electron.on('airllm:installProgress', listener as (...args: unknown[]) => void),
+    airllmServerLog: (listener: (msg: string) => void) =>
+      window.electron.on('airllm:serverLog', listener as (...args: unknown[]) => void),
+    langchainInstallProgress: (listener: (msg: string) => void) =>
+      window.electron.on('langchain:installProgress', listener as (...args: unknown[]) => void),
+    langchainServerLog: (listener: (msg: string) => void) =>
+      window.electron.on('langchain:serverLog', listener as (...args: unknown[]) => void),
+    pythonEnvLog: (listener: (msg: string) => void) =>
+      window.electron.on('pythonEnv:log', listener as (...args: unknown[]) => void),
     n8nInstallProgress: (listener: (msg: string) => void) =>
       window.electron.on('n8n:installProgress', listener as (...args: unknown[]) => void),
     chromaDbInstallProgress: (listener: (msg: string) => void) =>

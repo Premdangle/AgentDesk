@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { TitleBar } from './TitleBar'
 import { Sidebar, type SidebarPanel } from '../sidebar/Sidebar'
 import { FileEditor } from '../files/FileEditor'
@@ -9,9 +9,13 @@ import { InstructionsEditor } from '../project/InstructionsEditor'
 import { AdminDashboard } from '../admin/AdminDashboard'
 import { DataExplorer } from '../data/DataExplorer'
 import { OpenClawPanel } from '../openclaw/OpenClawPanel'
+import { AirLLMPanel } from '../airllm/AirLLMPanel'
+import { LangChainPanel } from '../langchain/LangChainPanel'
 import { useFileWatcher } from '../../hooks/useFileWatcher'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useFileStore } from '../../stores/fileStore'
+import { useSettingsStore, type Theme } from '../../stores/settingsStore'
+import { bridge } from '../../bridge/electron'
 
 const PANEL_COMPONENTS: Record<string, React.FC> = {
   search: SearchPanel,
@@ -20,17 +24,29 @@ const PANEL_COMPONENTS: Record<string, React.FC> = {
   admin: AdminDashboard,
   data: DataExplorer,
   openclaw: OpenClawPanel,
+  airllm: AirLLMPanel,
+  langchain: LangChainPanel,
 }
 
 export function AppLayout() {
   const { workspace } = useWorkspaceStore()
   const { selectedFile } = useFileStore()
+  const { applyTheme } = useSettingsStore()
   const [activePanel, setActivePanel] = useState<SidebarPanel>(null)
 
   useFileWatcher(workspace?.path ?? null)
 
+  // Load saved theme whenever the workspace changes
+  useEffect(() => {
+    if (!workspace?.path) return
+    bridge.config.get(workspace.path).then((cfg) => {
+      const saved = (cfg?.settings as Record<string, unknown> | undefined)?.theme as Theme | undefined
+      if (saved) applyTheme(saved)
+    }).catch(() => {})
+  }, [workspace?.path])
+
   const PanelComponent = activePanel ? PANEL_COMPONENTS[activePanel] : null
-  const isFullScreenPanel = activePanel === 'admin' || activePanel === 'data' || activePanel === 'openclaw'
+  const isFullScreenPanel = activePanel === 'admin' || activePanel === 'data' || activePanel === 'openclaw' || activePanel === 'airllm' || activePanel === 'langchain'
 
   return (
     <div className="flex flex-col h-screen bg-[var(--color-background)]">
