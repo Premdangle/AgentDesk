@@ -1,5 +1,6 @@
 import { exec, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
+import os from 'node:os'
 
 const execAsync = promisify(exec)
 
@@ -21,7 +22,7 @@ export async function runCommand(
   const start = Date.now()
   try {
     const { stdout, stderr } = await execAsync(command, {
-      cwd: workspacePath,
+      cwd: workspacePath || os.homedir(),
       timeout: timeoutMs,
       maxBuffer: 1024 * 1024 * 4, // 4 MB
       shell: process.platform === 'win32' ? 'cmd.exe' : (process.env['SHELL'] || '/bin/bash'),
@@ -52,7 +53,7 @@ export function runSudoCommand(
     const start = Date.now()
     const shell = process.platform === 'win32' ? 'cmd.exe' : (process.env['SHELL'] || '/bin/bash')
     const child = spawn(shell, ['-c', `echo '${password.replace(/'/g, "'\\''")}' | sudo -S ${command}`], {
-      cwd: workspacePath,
+      cwd: workspacePath || os.homedir(),
       stdio: ['pipe', 'pipe', 'pipe'],
     })
 

@@ -8,6 +8,7 @@ import { useRagStore } from '../stores/ragStore'
 import { useLocalAgentStore } from '../stores/localAgentStore'
 import { useModeStore } from '../stores/modeStore'
 import { useDesignSystemsStore } from '../stores/designSystemsStore'
+import { useObsidianClawStore } from '../stores/obsidianClawStore'
 import { ragClient } from '../services/ragClient'
 import { usePermissionStore } from '../stores/permissionStore'
 import { useFileStore } from '../stores/fileStore'
@@ -226,6 +227,59 @@ async function resolveClaudeMemContext(workspacePath: string): Promise<string> {
     if (!ctx) return ''
     return `\n\n<past_sessions>\n${ctx}\n</past_sessions>`
   } catch { return '' }
+}
+
+/**
+ * Wrap a design system's DESIGN.md content with a code-generation instruction block.
+ * When a framework is selected, the AI receives explicit instructions to generate
+ * production-ready components using that framework and the brand's exact design tokens.
+ * When framework is null, the content is injected as pure reference context only.
+ */
+function buildDesignSystemBlock(
+  brandName: string,
+  content: string,
+  framework: import('../stores/designSystemsStore').CodeFramework,
+): string {
+  const frameworkInstructions: Record<string, string> = {
+    'react-tailwind': `You are generating React components with Tailwind CSS.
+- Use functional components with TypeScript.
+- Apply design tokens (colors, spacing, radii, typography) as Tailwind utility classes or CSS variables extracted from the design system below.
+- Prefer composition over large monolithic components.
+- Export each component as a named export.`,
+
+    'react-css-modules': `You are generating React components with CSS Modules.
+- Use functional components with TypeScript.
+- Create a companion \`.module.css\` file for each component.
+- Map design tokens (colors, spacing, typography) to CSS custom properties in the module.
+- Export each component as a named export.`,
+
+    'react-styled-components': `You are generating React components with styled-components.
+- Use functional components with TypeScript.
+- Define styled components at the top of each file.
+- Encode design tokens directly as template literal values in styled definitions.
+- Export each component as a named export.`,
+
+    'vue-tailwind': `You are generating Vue 3 components with Tailwind CSS.
+- Use the Composition API with <script setup lang="ts">.
+- Apply design tokens as Tailwind utility classes or CSS variables from the design system below.
+- Use single-file component format (.vue).`,
+
+    'svelte': `You are generating Svelte components.
+- Use TypeScript in <script lang="ts"> blocks.
+- Define scoped styles in <style> blocks using CSS variables derived from the design system below.
+- Keep components small and composable.`,
+
+    'html-css': `You are generating plain HTML and CSS.
+- Define all design tokens as CSS custom properties on :root.
+- Use semantic HTML5 elements.
+- Write clean, well-commented CSS — no frameworks or preprocessors.`,
+  }
+
+  const codeInstruction = framework && frameworkInstructions[framework]
+    ? `\n\n## Code Generation Instructions\n${frameworkInstructions[framework]}\n\nStrictly follow the ${brandName} design system specification below when choosing colors, fonts, spacing, border radii, shadows, and component patterns. Do not invent values — use only what is defined in the design system.\n`
+    : ''
+
+  return `\n\n<design_system name="${brandName}">${codeInstruction}\n${content}\n</design_system>`
 }
 
 /** Extract file path mentions from a user message (e.g. src/auth/login.ts) */
@@ -673,7 +727,8 @@ export function useStreamingChat() {
     const agentName = activeAgent.name
     const providerId = activeAgent.providerId as ProviderId
 
-    const { activeSystemId: designSystemId, getContent: getDesignContent } = useDesignSystemsStore.getState()
+    const { activeSystemId: designSystemId, getContent: getDesignContent, framework, systems: designSystems } = useDesignSystemsStore.getState()
+    const { config: ocConfig, skillContent: ocSkill } = useObsidianClawStore.getState()
 
     // Build full context in parallel — each resolver catches its own errors
     const [contextText, pinned, rag, memoryContext, instructionsText, skillsPrompt, designSystemContent, claudeMemContext] = await Promise.all([
@@ -687,10 +742,14 @@ export function useStreamingChat() {
       resolveClaudeMemContext(workspacePath).catch(() => ''),
     ])
 
+    const activeDesignName = designSystems.find((s) => s.id === designSystemId)?.name ?? designSystemId ?? ''
     const designBlock = designSystemContent
-      ? `\n\n<design_system name="${useDesignSystemsStore.getState().systems.find((s) => s.id === designSystemId)?.name ?? designSystemId}">\n${designSystemContent}\n</design_system>`
+      ? buildDesignSystemBlock(activeDesignName, designSystemContent, framework)
       : ''
-    const fullContent = content + instructionsText + contextText + pinned.text + rag.text + designBlock
+    const obsidianBlock = (ocConfig?.enabled && ocConfig.vaultPath && ocSkill)
+      ? `\n\n<obsidian_skill vault="${ocConfig.vaultPath}">\n${ocSkill}\n</obsidian_skill>`
+      : ''
+    const fullContent = content + instructionsText + contextText + pinned.text + rag.text + designBlock + obsidianBlock
 
     addUserMessage(workspacePath, agentName, content, pinned.attachments?.length ? pinned.attachments : undefined)
     const assistantId = addAssistantPlaceholder()
@@ -744,9 +803,9 @@ export function useStreamingChat() {
       if (useTools || isPlanExecution || localAgentMode) {
         // Agent mode OR plan execution: use tool calling
         const isProjectMode = localAgentMode && !!useLocalAgentStore.getState().projectName
-        await runAgentLoop(workspacePath, providerId, apiKey, agentConfig, content, assistantId, updateMessage, agentName, memoryContext + claudeMemContext, contextText, pinned.text, rag.text, isProjectMode, abortController)
+        await runAgentLoop(workspacePath, providerId, apiKey ?? '', agentConfig, content, assistantId, updateMessage, agentName, memoryContext + claudeMemContext, contextText, pinned.text, rag.text, isProjectMode, abortController)
       } else {
-        await runStreamingChat(providerId, apiKey, agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext + claudeMemContext, contextText, pinned.text, rag.text, reasonMode, images)
+        await runStreamingChat(providerId, apiKey ?? '', agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext + claudeMemContext, contextText, pinned.text, rag.text, reasonMode, images)
       }
       await persistAssistantMessage(workspacePath, agentName, assistantId)
 

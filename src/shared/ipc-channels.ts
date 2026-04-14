@@ -265,6 +265,35 @@ export const IPC = {
   AIRLLM_START: 'airllm:start',
   AIRLLM_STOP: 'airllm:stop',
   AIRLLM_STATUS: 'airllm:status',
+
+  // Obsidian Claw — knowledge graph skill
+  OBSIDIANCLAW_STATUS:      'obsidianclaw:status',
+  OBSIDIANCLAW_INSTALL:     'obsidianclaw:install',
+  OBSIDIANCLAW_GET_CONFIG:  'obsidianclaw:getConfig',
+  OBSIDIANCLAW_SAVE_CONFIG: 'obsidianclaw:saveConfig',
+  OBSIDIANCLAW_RUN_CMD:     'obsidianclaw:runCmd',
+  OBSIDIANCLAW_LOG:         'obsidianclaw:log',
+
+  // Stable Diffusion
+  SD_STATUS:     'stablediffusion:status',
+  SD_INSTALL:    'stablediffusion:install',
+  SD_GENERATE:   'stablediffusion:generate',
+  SD_LOG:        'stablediffusion:log',
+
+  // OpenCode
+  OPENCODE_STATUS:  'opencode:status',
+  OPENCODE_INSTALL: 'opencode:install',
+  OPENCODE_START:   'opencode:start',
+  OPENCODE_STOP:    'opencode:stop',
+  OPENCODE_LOG:     'opencode:log',
+
+  // OpenClaude
+  OPENCLAUDE_STATUS:  'openclaude:status',
+  OPENCLAUDE_INSTALL: 'openclaude:install',
+  OPENCLAUDE_START:   'openclaude:start',
+  OPENCLAUDE_STOP:    'openclaude:stop',
+  OPENCLAUDE_ASK:     'openclaude:ask',
+  OPENCLAUDE_LOG:     'openclaude:log',
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]

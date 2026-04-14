@@ -1,9 +1,10 @@
 import { useEffect } from 'react'
-import { Clock, Play, Square, Trash2, CheckCircle2, XCircle, Loader2, Timer, Zap } from 'lucide-react'
+import { Clock, Play, Square, Trash2, CheckCircle2, XCircle, Loader2, Timer, Zap, HelpCircle } from 'lucide-react'
 import { useTaskStore, type TaskInfo } from '../../stores/taskStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
+import { useTour } from '../../hooks/useTour'
 
 function statusIcon(status: TaskInfo['status']) {
   switch (status) {
@@ -22,6 +23,7 @@ function formatTime(ms: number): string {
 
 export function TaskPanel() {
   const { workspace } = useWorkspaceStore()
+  const { runFeatureTour } = useTour()
   const { tasks, schedules, triggers, loadTasks, loadSchedules, loadTriggers } = useTaskStore()
 
   useEffect(() => {
@@ -53,9 +55,18 @@ export function TaskPanel() {
 
   return (
     <div className="flex flex-col gap-4 p-4 text-sm">
+      {/* Panel header */}
+      <div className="flex items-center gap-2">
+        <Clock className="w-3.5 h-3.5 text-(--color-accent)" />
+        <span className="text-xs font-semibold flex-1">Background Tasks</span>
+        <button onClick={() => runFeatureTour('tasks')} title="Guide" className="p-1 rounded hover:bg-(--color-muted) text-muted-foreground">
+          <HelpCircle className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
       {/* Running tasks */}
       {runningTasks.length > 0 && (
-        <section>
+        <section data-tour="tasks-running">
           <h3 className="text-xs font-semibold uppercase text-[var(--color-muted-foreground)] mb-2 flex items-center gap-1">
             <Loader2 className="w-3 h-3 animate-spin" /> Running ({runningTasks.length})
           </h3>
@@ -75,7 +86,7 @@ export function TaskPanel() {
 
       {/* Schedules */}
       {schedules.length > 0 && (
-        <section>
+        <section data-tour="tasks-schedules">
           <h3 className="text-xs font-semibold uppercase text-[var(--color-muted-foreground)] mb-2 flex items-center gap-1">
             <Timer className="w-3 h-3" /> Schedules ({schedules.length})
           </h3>
@@ -95,7 +106,7 @@ export function TaskPanel() {
 
       {/* Triggers */}
       {triggers.length > 0 && (
-        <section>
+        <section data-tour="tasks-triggers">
           <h3 className="text-xs font-semibold uppercase text-[var(--color-muted-foreground)] mb-2 flex items-center gap-1">
             <Zap className="w-3 h-3" /> Triggers ({triggers.length})
           </h3>

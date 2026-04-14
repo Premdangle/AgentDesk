@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
-import { RefreshCw, Download } from 'lucide-react'
+import { RefreshCw, Download, Code2 } from 'lucide-react'
 import { cn } from '../../lib/utils'
-import { useDesignSystemsStore, type DesignSystemMeta } from '../../stores/designSystemsStore'
+import { useDesignSystemsStore, type DesignSystemMeta, FRAMEWORK_LABELS, type CodeFramework } from '../../stores/designSystemsStore'
 import { bridge } from '../../bridge/electron'
 
 const CATEGORIES = [
@@ -68,7 +68,7 @@ function DesignSystemCard({ system, active, onSelect }: {
 }
 
 export function DesignSystemsPanel() {
-  const { systems, activeSystemId, loading, refreshing, load, setActive, refresh, extract } = useDesignSystemsStore()
+  const { systems, activeSystemId, framework, loading, refreshing, load, setActive, setFramework, refresh, extract } = useDesignSystemsStore()
   const [category, setCategory] = useState<string>('all')
   const [search, setSearch] = useState('')
   const [extractResult, setExtractResult] = useState<string | null>(null)
@@ -106,6 +106,44 @@ export function DesignSystemsPanel() {
             <> Currently active: <span className="text-(--color-primary) font-medium">{activeName}</span>.</>
           )}
         </p>
+      </div>
+
+      {/* Framework selector */}
+      <div className="rounded-lg border border-(--color-border) p-3 bg-(--color-surface) space-y-2">
+        <div className="flex items-center gap-1.5">
+          <Code2 className="w-3.5 h-3.5 text-(--color-accent)" />
+          <p className="text-xs font-medium">Code Framework</p>
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          When a design system is active, AgentDesk will generate components in this framework using the brand's exact design tokens.
+        </p>
+        <div className="flex flex-wrap gap-1.5 pt-0.5">
+          {(Object.entries(FRAMEWORK_LABELS) as [CodeFramework, string][]).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setFramework(id)}
+              className={cn(
+                'text-[11px] px-2.5 py-1 rounded-md border transition-colors',
+                framework === id
+                  ? 'border-(--color-accent) bg-(--color-accent)/10 text-(--color-accent) font-medium'
+                  : 'border-(--color-border) text-muted-foreground hover:text-foreground hover:border-(--color-border)/80',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            onClick={() => setFramework(null)}
+            className={cn(
+              'text-[11px] px-2.5 py-1 rounded-md border transition-colors',
+              framework === null
+                ? 'border-(--color-accent) bg-(--color-accent)/10 text-(--color-accent) font-medium'
+                : 'border-(--color-border) text-muted-foreground hover:text-foreground',
+            )}
+          >
+            None (context only)
+          </button>
+        </div>
       </div>
 
       {/* Toolbar */}

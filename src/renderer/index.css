@@ -364,6 +364,93 @@ body {
 .msg-content > :last-child { margin-bottom: 0; }
 .msg-content { color: var(--color-foreground); line-height: 1.6; word-break: break-word; }
 
+/* ── Shepherd.js tour overrides ──────────────────────────────────────────── */
+.shepherd-element.agentdesk-shepherd,
+.shepherd-element.agentdesk-shepherd .shepherd-content {
+  background: var(--color-card) !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.45) !important;
+  color: var(--color-foreground) !important;
+  max-width: 300px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-header {
+  background: var(--color-card) !important;
+  padding: 14px 16px 4px !important;
+  border-bottom: none !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-title {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--color-foreground) !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-cancel-icon {
+  background: transparent !important;
+  border: none !important;
+  color: var(--color-muted-foreground) !important;
+  font-size: 20px !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  opacity: 0.6 !important;
+  transition: opacity 0.15s !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-cancel-icon:hover {
+  opacity: 1 !important;
+  color: var(--color-foreground) !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-text {
+  background: var(--color-card) !important;
+  padding: 6px 16px 12px !important;
+  font-size: 12px !important;
+  color: var(--color-muted-foreground) !important;
+  line-height: 1.6 !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-text strong {
+  color: var(--color-foreground) !important;
+  font-weight: 600 !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-footer {
+  background: var(--color-card) !important;
+  padding: 10px 16px 14px !important;
+  border-top: 1px solid var(--color-border) !important;
+  display: flex !important;
+  gap: 6px !important;
+  justify-content: flex-end !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-button {
+  font-size: 11px !important;
+  padding: 5px 12px !important;
+  border-radius: 6px !important;
+  border: 1px solid var(--color-border) !important;
+  cursor: pointer !important;
+  font-weight: 500 !important;
+  transition: opacity 0.15s, background 0.15s !important;
+  line-height: 1 !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-btn-secondary {
+  background: var(--color-background) !important;
+  color: var(--color-muted-foreground) !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-btn-secondary:hover {
+  background: var(--color-accent) !important;
+  color: var(--color-foreground) !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-btn-primary {
+  background: var(--color-primary) !important;
+  color: var(--color-primary-foreground) !important;
+  border-color: var(--color-primary) !important;
+}
+.shepherd-element.agentdesk-shepherd .shepherd-btn-primary:hover {
+  opacity: 0.88 !important;
+}
+/* Arrow */
+.shepherd-element.agentdesk-shepherd .shepherd-arrow:before {
+  background: var(--color-card) !important;
+  border-color: var(--color-border) !important;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

@@ -446,6 +446,41 @@ export const bridge = {
       invoke<{ running: boolean; port: number }>(IPC.AIRLLM_STATUS),
   },
 
+  obsidianclaw: {
+    status: (workspacePath?: string) =>
+      invoke<{ installed: boolean; skillAvailable: boolean; config: { enabled: boolean; vaultPath: string; installedAt: string | null } | null }>(IPC.OBSIDIANCLAW_STATUS, { workspacePath }),
+    install: () =>
+      invoke<{ ok: boolean }>(IPC.OBSIDIANCLAW_INSTALL),
+    getConfig: (workspacePath: string) =>
+      invoke<{ enabled: boolean; vaultPath: string; installedAt: string | null }>(IPC.OBSIDIANCLAW_GET_CONFIG, { workspacePath }),
+    saveConfig: (workspacePath: string, config: { enabled: boolean; vaultPath: string; installedAt: string | null }) =>
+      invoke<void>(IPC.OBSIDIANCLAW_SAVE_CONFIG, { workspacePath, config }),
+    runCmd: (args: string[]) =>
+      invoke<{ ok: boolean; output: string }>(IPC.OBSIDIANCLAW_RUN_CMD, { args }),
+  },
+
+  stablediffusion: {
+    status:     () => invoke<{ installed: boolean; condaAvailable: boolean; checkpointPath: string | null }>('stablediffusion:status'),
+    install:    () => invoke<{ ok: boolean; error?: string }>('stablediffusion:install'),
+    generate:   (p: { prompt: string; width?: number; height?: number; steps?: number; seed?: number; scale?: number; checkpointPath: string; outDir: string }) =>
+                  invoke<{ imagePaths: string[]; error?: string }>('stablediffusion:generate', p),
+    getConfig:  () => invoke<{ checkpointPath: string | null }>('stablediffusion:getConfig'),
+    saveConfig: (cfg: { checkpointPath: string }) => invoke<void>('stablediffusion:saveConfig', cfg),
+  },
+  opencode: {
+    status:  () => invoke<{ installed: boolean; running: boolean; port: number }>('opencode:status'),
+    install: () => invoke<{ ok: boolean; error?: string }>('opencode:install'),
+    start:   () => invoke<{ ok: boolean }>('opencode:start'),
+    stop:    () => invoke<{ ok: boolean }>('opencode:stop'),
+  },
+  openclaude: {
+    status:  () => invoke<{ installed: boolean; running: boolean; port: number }>('openclaude:status'),
+    install: () => invoke<{ ok: boolean; error?: string }>('openclaude:install'),
+    start:   () => invoke<{ ok: boolean }>('openclaude:start'),
+    stop:    () => invoke<{ ok: boolean }>('openclaude:stop'),
+    ask:     (prompt: string, workDir: string) => invoke<{ ok: boolean; result?: string; error?: string }>('openclaude:ask', { prompt, workDir }),
+  },
+
   n8n: {
     checkNode: () =>
       invoke<{ found: boolean; version?: string; path?: string }>(IPC.N8N_CHECK_NODE),
@@ -478,6 +513,8 @@ export const bridge = {
       window.electron.on(IPC.OPENCLAW_LOG, listener as (...args: unknown[]) => void),
     skillsUpdateLog: (listener: (msg: string) => void) =>
       window.electron.on('skills:updateLog', listener as (...args: unknown[]) => void),
+    obsidianclawLog: (listener: (msg: string) => void) =>
+      window.electron.on(IPC.OBSIDIANCLAW_LOG, listener as (...args: unknown[]) => void),
     airllmInstallProgress: (listener: (msg: string) => void) =>
       window.electron.on('airllm:installProgress', listener as (...args: unknown[]) => void),
     airllmServerLog: (listener: (msg: string) => void) =>
@@ -504,5 +541,8 @@ export const bridge = {
       window.electron.on(IPC.FILE_CHANGED, listener as (...args: unknown[]) => void),
     indexUpdated: (listener: (payload: { workspacePath: string }) => void) =>
       window.electron.on(IPC.INDEX_UPDATED, listener as (...args: unknown[]) => void),
+    sdLog:          (listener: (msg: string) => void) => window.electron.on('stablediffusion:log', listener as (...args: unknown[]) => void),
+    opencodeLog:    (listener: (msg: string) => void) => window.electron.on('opencode:log', listener as (...args: unknown[]) => void),
+    openclaudeLog:  (listener: (msg: string) => void) => window.electron.on('openclaude:log', listener as (...args: unknown[]) => void),
   },
 }

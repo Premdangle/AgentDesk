@@ -165,7 +165,7 @@ export function ModeSelector({ mode, onChange }: Props) {
 
   return (
     <>
-      <div className="flex items-center rounded-lg border border-(--color-border) overflow-hidden">
+      <div data-tour="chat-mode" className="flex items-center rounded-lg border border-(--color-border) overflow-hidden">
         {MODES.map((m) => {
           const Icon = m.icon
           const active = mode === m.id

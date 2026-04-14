@@ -379,6 +379,7 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
     description: 'Run a LangGraph workflow and return its output. Useful for multi-step agent pipelines.',
     parameters: {
       type: 'object',
+
       properties: {
         graph_name: { type: 'string', description: 'Name/ID of the LangGraph workflow to invoke' },
         input: { type: 'string', description: 'Input text or JSON string to pass to the graph' },
@@ -386,10 +387,107 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       required: ['graph_name', 'input'],
     },
   },
+  // ── Firecrawl tools ───────────────────────────────────────────────────────
+  {
+    name: 'firecrawl_scrape',
+    description: 'Scrape a URL with Firecrawl and return clean markdown. Good for reading a single web page.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'URL to scrape' },
+        only_main_content: { type: 'string', description: 'true/false — strip nav/footers (default true)' },
+      },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'firecrawl_crawl',
+    description: 'Crawl an entire website with Firecrawl. Returns markdown from every page up to limit.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Root URL to crawl' },
+        limit: { type: 'string', description: 'Max pages to crawl (default 10, max 50)' },
+      },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'firecrawl_search',
+    description: 'Search the web with Firecrawl and return scraped markdown results.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Search query' },
+        limit: { type: 'string', description: 'Number of results (default 5)' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'firecrawl_map',
+    description: 'Discover and list all URLs on a website using Firecrawl.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Website root URL to map' },
+        search: { type: 'string', description: 'Optional: filter URLs containing this term' },
+      },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'sd_generate',
+    description: 'Generate an image from a text prompt using local Stable Diffusion. Returns paths to generated PNG files.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt:   { type: 'string', description: 'Text description of the image to generate' },
+        negative: { type: 'string', description: 'Things to exclude from the image (optional)' },
+        width:    { type: 'string', description: 'Width in pixels, default 512' },
+        height:   { type: 'string', description: 'Height in pixels, default 512' },
+        steps:    { type: 'string', description: 'Sampling steps, default 50' },
+        seed:     { type: 'string', description: 'Random seed for reproducibility (optional)' },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
+    name: 'opencode_run',
+    description: 'Send a coding task to the local OpenCode AI agent. It reads/writes files and runs terminal commands autonomously.',
+    parameters: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', description: 'The coding task or question to give OpenCode' },
+      },
+      required: ['task'],
+    },
+  },
+  {
+    name: 'openclaude_ask',
+    description: 'Ask the local OpenClaude agent (a multi-provider Claude Code fork) to perform a coding task. Works with Ollama, OpenAI, Gemini, and more.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'Task or question for OpenClaude' },
+      },
+      required: ['prompt'],
+    },
+  },
 ]
 
 export function needsPermission(toolName: string): boolean {
   return WORKSPACE_TOOLS.find((t) => t.name === toolName)?.requiresPermission ?? false
+}
+
+// ── Firecrawl helper ─────────────────────────────────────────────────────────
+
+async function getFirecrawlCreds(workspacePath: string): Promise<{ apiKey: string; baseUrl: string } | null> {
+  const cfg = await bridge.config.get(workspacePath).catch(() => null)
+  const s = cfg?.settings as Record<string, string> | undefined
+  const apiKey = s?.firecrawlApiKey
+  if (!apiKey) return null
+  return { apiKey, baseUrl: s?.firecrawlBaseUrl ?? 'https://api.firecrawl.dev' }
 }
 
 // ── Tool executor ────────────────────────────────────────────────────────────
@@ -882,6 +980,128 @@ export async function executeTool(
         const out = typeof data.output === 'string' ? data.output : JSON.stringify(data.output ?? data, null, 2)
         return { id, content: out, isError: false }
       }
+
+      // ── Firecrawl ──────────────────────────────────────────────────────────
+
+      case 'firecrawl_scrape': {
+        const url = args['url'] as string
+        if (!url) return { id, content: 'firecrawl_scrape requires a url', isError: true }
+        const creds = await getFirecrawlCreds(workspacePath)
+        if (!creds) return { id, content: 'Firecrawl API key not set — open the Firecrawl panel in the sidebar.', isError: true }
+        const onlyMain = args['only_main_content'] !== 'false'
+        const res = await fetch(`${creds.baseUrl}/v1/scrape`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${creds.apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, formats: ['markdown'], onlyMainContent: onlyMain }),
+        })
+        if (!res.ok) return { id, content: `Firecrawl error ${res.status}: ${await res.text()}`, isError: true }
+        const scrapeData = await res.json() as { data?: { markdown?: string; metadata?: { title?: string } } }
+        return { id, content: `# ${scrapeData.data?.metadata?.title ?? url}\n\n${scrapeData.data?.markdown ?? '(no content)'}`, isError: false }
+      }
+
+      case 'firecrawl_crawl': {
+        const url = args['url'] as string
+        const limit = Math.min(parseInt((args['limit'] as string) ?? '10', 10), 50)
+        if (!url) return { id, content: 'firecrawl_crawl requires a url', isError: true }
+        const creds = await getFirecrawlCreds(workspacePath)
+        if (!creds) return { id, content: 'Firecrawl API key not set — open the Firecrawl panel in the sidebar.', isError: true }
+        const startRes = await fetch(`${creds.baseUrl}/v1/crawl`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${creds.apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, limit, scrapeOptions: { formats: ['markdown'] } }),
+        })
+        if (!startRes.ok) return { id, content: `Firecrawl error ${startRes.status}: ${await startRes.text()}`, isError: true }
+        const { id: jobId } = await startRes.json() as { id: string }
+        for (let i = 0; i < 12; i++) {
+          await new Promise((r) => setTimeout(r, 5000))
+          const poll = await fetch(`${creds.baseUrl}/v1/crawl/${jobId}`, { headers: { Authorization: `Bearer ${creds.apiKey}` } })
+          const status = await poll.json() as { status: string; data?: Array<{ markdown?: string; metadata?: { title?: string; sourceURL?: string } }> }
+          if (status.status === 'completed') {
+            const pages = (status.data ?? []).map((p, i) => `## Page ${i + 1}: ${p.metadata?.title ?? p.metadata?.sourceURL}\n\n${p.markdown ?? ''}`).join('\n\n---\n\n')
+            return { id, content: pages || 'No pages found', isError: false }
+          }
+          if (status.status === 'failed') return { id, content: 'Crawl job failed', isError: true }
+        }
+        return { id, content: 'Crawl timed out after 60s', isError: true }
+      }
+
+      case 'firecrawl_search': {
+        const query = args['query'] as string
+        const limit = parseInt((args['limit'] as string) ?? '5', 10)
+        if (!query) return { id, content: 'firecrawl_search requires a query', isError: true }
+        const creds = await getFirecrawlCreds(workspacePath)
+        if (!creds) return { id, content: 'Firecrawl API key not set — open the Firecrawl panel in the sidebar.', isError: true }
+        const res = await fetch(`${creds.baseUrl}/v1/search`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${creds.apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query, limit, scrapeOptions: { formats: ['markdown'] } }),
+        })
+        if (!res.ok) return { id, content: `Firecrawl error ${res.status}: ${await res.text()}`, isError: true }
+        const searchData = await res.json() as { data?: Array<{ url?: string; title?: string; markdown?: string }> }
+        const results = (searchData.data ?? []).map((r, i) => `## Result ${i + 1}: ${r.title ?? r.url}\n${r.url}\n\n${r.markdown ?? ''}`).join('\n\n---\n\n')
+        return { id, content: results || 'No results', isError: false }
+      }
+
+      case 'firecrawl_map': {
+        const url = args['url'] as string
+        if (!url) return { id, content: 'firecrawl_map requires a url', isError: true }
+        const creds = await getFirecrawlCreds(workspacePath)
+        if (!creds) return { id, content: 'Firecrawl API key not set — open the Firecrawl panel in the sidebar.', isError: true }
+        const body: Record<string, unknown> = { url }
+        if (args['search']) body['search'] = args['search']
+        const res = await fetch(`${creds.baseUrl}/v1/map`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${creds.apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        if (!res.ok) return { id, content: `Firecrawl error ${res.status}: ${await res.text()}`, isError: true }
+        const mapData = await res.json() as { links?: string[] }
+        return { id, content: (mapData.links ?? []).join('\n') || 'No URLs found', isError: false }
+      }
+
+    case 'sd_generate': {
+      const sdPrompt = args['prompt'] as string
+      if (!sdPrompt) return { id, content: 'sd_generate requires a prompt', isError: true }
+      const sdResult = await bridge.stablediffusion.generate({
+        prompt: sdPrompt,
+        width:  parseInt((args['width']  as string) ?? '512', 10),
+        height: parseInt((args['height'] as string) ?? '512', 10),
+        steps:  parseInt((args['steps']  as string) ?? '50',  10),
+        seed:   args['seed'] ? parseInt(args['seed'] as string, 10) : undefined,
+        checkpointPath: (await bridge.stablediffusion.getConfig()).checkpointPath ?? '',
+        outDir: workspacePath ? `${workspacePath}/.agentdesk/sd-output` : `${require('os').homedir()}/.agentdesk/sd-output`,
+      })
+      if (sdResult.error) return { id, content: `Stable Diffusion error: ${sdResult.error}`, isError: true }
+      if (!sdResult.imagePaths?.length) return { id, content: 'No images generated — check that a checkpoint is configured in the Stable Diffusion panel.', isError: true }
+      return { id, content: `Generated ${sdResult.imagePaths.length} image(s):\n${sdResult.imagePaths.join('\n')}`, isError: false }
+    }
+
+    case 'opencode_run': {
+      const ocTask = args['task'] as string
+      if (!ocTask) return { id, content: 'opencode_run requires a task', isError: true }
+      const ocStatus = await bridge.opencode.status()
+      if (!ocStatus.running) return { id, content: 'OpenCode server is not running. Start it from Servers → OpenCode in the sidebar.', isError: true }
+      try {
+        const res = await fetch(`http://localhost:${ocStatus.port}/api/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task: ocTask, workDir: workspacePath }),
+          signal: AbortSignal.timeout(120000),
+        })
+        const data = await res.json() as Record<string, unknown>
+        return { id, content: (data['result'] as string) ?? JSON.stringify(data), isError: !res.ok }
+      } catch (e) {
+        return { id, content: `OpenCode error: ${e instanceof Error ? e.message : String(e)}`, isError: true }
+      }
+    }
+
+    case 'openclaude_ask': {
+      const ocPrompt = args['prompt'] as string
+      if (!ocPrompt) return { id, content: 'openclaude_ask requires a prompt', isError: true }
+      const ocResult = await bridge.openclaude.ask(ocPrompt, workspacePath)
+      if (!ocResult.ok) return { id, content: `OpenClaude error: ${ocResult.error}`, isError: true }
+      return { id, content: ocResult.result ?? '(no response)', isError: false }
+    }
 
       default: {
         // Try custom tool execution

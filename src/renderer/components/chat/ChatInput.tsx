@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect, type KeyboardEvent } from 're
 import {
   Send, Square, X, Database, ClipboardList, Wrench, Brain,
   Search, Trash2, FileText, Pin, FolderOpen, Terminal, Bot, Zap, BookOpen, RefreshCw, Plus, Paperclip, Palette,
+  ImageIcon, Code2, ChevronUp, Loader2, Play, Cpu,
 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useChatStore } from '../../stores/chatStore'
@@ -14,6 +15,11 @@ import { useStreamingChat } from '../../hooks/useStreamingChat'
 import type { ChatMode } from '../../types/modes'
 import { ragClient } from '../../services/ragClient'
 import { useDesignSystemsStore } from '../../stores/designSystemsStore'
+import { useStableDiffusionStore } from '../../stores/stableDiffusionStore'
+import { useOpenCodeStore } from '../../stores/openCodeStore'
+import { useOpenClaudeStore } from '../../stores/openClaudeStore'
+import { useWorkspaceStore } from '../../stores/workspaceStore'
+import { bridge } from '../../bridge/electron'
 
 // ── Slash command definitions ───────────────────────────────────────────────
 
@@ -51,6 +57,9 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { name: '/new', description: 'Create a new project with local agent', icon: Plus, color: 'text-emerald-500', action: 'action', actionId: 'newProject' },
   { name: '/compress', description: 'Compress a context file to save tokens (caveman format)', icon: Zap, color: 'text-amber-500', action: 'send', sendText: '/compress ' },
   { name: '/design', description: 'Set active design system (e.g. /design vercel)', icon: Palette, color: 'text-teal-500', action: 'action', actionId: 'design' },
+  { name: '/sd', description: 'Generate an image with Stable Diffusion', icon: ImageIcon, color: 'text-pink-500', action: 'action', actionId: 'sdQuick' },
+  { name: '/opencode', description: 'Delegate a coding task to OpenCode', icon: Code2, color: 'text-blue-500', action: 'send', sendText: '/opencode ' },
+  { name: '/openclaude', description: 'Ask OpenClaude (multi-provider coding agent)', icon: Cpu, color: 'text-violet-500', action: 'send', sendText: '/openclaude ' },
 ]
 
 // ── Component ───────────────────────────────────────────────────────────────
@@ -60,6 +69,10 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
   const [showCommands, setShowCommands] = useState(false)
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [showDesignPicker, setShowDesignPicker] = useState(false)
+  const [showSdPopup, setShowSdPopup] = useState(false)
+  const [sdPrompt, setSdPrompt] = useState('')
+  const [sdSize, setSdSize] = useState<'512x512' | '768x512' | '512x768'>('512x512')
+  const [sdCheckpointInput, setSdCheckpointInput] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const commandListRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -70,6 +83,22 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
   const { setMode } = useModeStore()
   const { openProjectWizard } = useLocalAgentStore()
   const { sendMessage } = useStreamingChat()
+  const { workspace } = useWorkspaceStore()
+
+  // Connected tools state
+  const sd = useStableDiffusionStore()
+  const oc = useOpenCodeStore()
+  const ocl = useOpenClaudeStore()
+
+  useEffect(() => {
+    sd.loadStatus()
+    oc.loadStatus()
+    ocl.loadStatus()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (sd.checkpointPath) setSdCheckpointInput(sd.checkpointPath)
+  }, [sd.checkpointPath])
 
   const ragReady = useRagStore((s) => s.isReady)
   const ragActive = ragReady || vdbConfig.enabled
@@ -144,7 +173,23 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
           setShowDesignPicker(true)
         }
       }
+      if (cmd.actionId === 'sdQuick') {
+        setShowSdPopup((v) => !v)
+      }
       return
+    }
+  }
+
+  async function handleSdGenerate() {
+    if (!sdPrompt.trim() || sd.generating) return
+    const [w, h] = sdSize.split('x').map(Number)
+    const outDir = workspace ? `${workspace.path}/.agentdesk/sd-output` : `${(window as any).__HOME__ ?? '~'}/.agentdesk/sd-output`
+    const paths = await sd.generate({ prompt: sdPrompt.trim(), width: w, height: h, steps: 30, outDir })
+    if (paths.length > 0) {
+      setShowSdPopup(false)
+      setSdPrompt('')
+      const imgList = paths.map((p) => `- ${p}`).join('\n')
+      sendMessage(`[Stable Diffusion] Generated ${paths.length} image(s):\n${imgList}`, pinnedFiles, false, false, false, false)
     }
   }
 
@@ -157,6 +202,36 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
     if (text.startsWith('/') && !text.includes(' ')) {
       const cmd = SLASH_COMMANDS.find((c) => c.name === text)
       if (cmd) { executeCommand(cmd); return }
+    }
+
+    // Handle /opencode <task> inline
+    if (text.startsWith('/opencode ')) {
+      const task = text.slice('/opencode '.length).trim()
+      if (task) {
+        setValue('')
+        setAttachedFiles([])
+        if (!oc.running) {
+          sendMessage(`[OpenCode] Server not running. Start it from the Servers panel first.`, pinnedFiles, false, false, false, false)
+          return
+        }
+        sendMessage(task, pinnedFiles, ragActive, true, false, false, false, undefined, false, false)
+        return
+      }
+    }
+
+    // Handle /openclaude <prompt> inline
+    if (text.startsWith('/openclaude ')) {
+      const prompt = text.slice('/openclaude '.length).trim()
+      if (prompt) {
+        setValue('')
+        setAttachedFiles([])
+        if (!ocl.running) {
+          sendMessage(`[OpenClaude] Server not running. Start it from the Servers panel first.`, pinnedFiles, false, false, false, false)
+          return
+        }
+        sendMessage(prompt, pinnedFiles, ragActive, true, false, false, false, undefined, false, false)
+        return
+      }
     }
 
     // Separate images (vision) from text/doc attachments
@@ -367,6 +442,201 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
         </div>
       )}
 
+      {/* ── Connected Tools Bar — always visible ─────────────────────────────── */}
+      <div className="flex items-center gap-1.5 mb-2 flex-wrap">
+        <span className="text-[10px] text-[var(--color-muted-foreground)] font-medium mr-0.5 shrink-0">Tools</span>
+
+        {/* Stable Diffusion pill */}
+        <div className="relative">
+          <button
+            onClick={async () => {
+              if (!sd.installed) { await sd.install() }
+              else { setShowSdPopup((v) => !v) }
+            }}
+            title={
+              !sd.installed ? 'Click to install Stable Diffusion'
+              : sd.checkpointPath ? 'Stable Diffusion ready — click to generate'
+              : 'Installed — set checkpoint in Servers → Stable Diffusion'
+            }
+            className={cn(
+              'flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all',
+              showSdPopup
+                ? 'bg-pink-500/15 border-pink-500/50 text-pink-500'
+                : sd.installed
+                  ? sd.checkpointPath
+                    ? 'bg-pink-500/10 border-pink-500/30 text-pink-500 hover:bg-pink-500/20'
+                    : 'bg-yellow-500/10 border-yellow-500/30 text-yellow-600 hover:bg-yellow-500/20'
+                  : 'bg-[var(--color-muted)]/40 border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-pink-500/30 hover:text-pink-500'
+            )}
+          >
+            {sd.installing
+              ? <Loader2 className="w-3 h-3 animate-spin" />
+              : sd.generating
+                ? <Loader2 className="w-3 h-3 animate-spin text-pink-500" />
+                : <ImageIcon className="w-3 h-3" />
+            }
+            <span>Stable Diffusion</span>
+            <span className={cn(
+              'w-1.5 h-1.5 rounded-full shrink-0',
+              sd.installed && sd.checkpointPath ? 'bg-green-400'
+              : sd.installed ? 'bg-yellow-400'
+              : 'bg-gray-400'
+            )} />
+            {sd.installed && <ChevronUp className={cn('w-3 h-3 transition-transform', showSdPopup ? '' : 'rotate-180')} />}
+          </button>
+
+          {/* SD Quick Generate popup */}
+          {showSdPopup && (
+            <div className="absolute bottom-full left-0 mb-2 w-80 rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] shadow-xl z-50 overflow-hidden">
+              <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--color-border)] bg-pink-500/5">
+                <div className="flex items-center gap-2">
+                  <ImageIcon className="w-3.5 h-3.5 text-pink-500" />
+                  <span className="text-xs font-semibold text-pink-500">Quick Generate</span>
+                </div>
+                <button onClick={() => setShowSdPopup(false)} className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="p-3 space-y-2.5">
+                <textarea
+                  value={sdPrompt}
+                  onChange={(e) => setSdPrompt(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSdGenerate() } }}
+                  placeholder="Describe what to generate..."
+                  rows={2}
+                  className="w-full resize-none rounded-lg border border-[var(--color-input)] bg-transparent px-2.5 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-pink-500/50 placeholder:text-[var(--color-muted-foreground)]"
+                  autoFocus
+                />
+                <div className="flex items-center gap-2">
+                  <select
+                    value={sdSize}
+                    onChange={(e) => setSdSize(e.target.value as typeof sdSize)}
+                    className="flex-1 text-[11px] rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] px-2 py-1.5 focus:outline-none"
+                  >
+                    <option value="512x512">512 × 512</option>
+                    <option value="768x512">768 × 512</option>
+                    <option value="512x768">512 × 768</option>
+                  </select>
+                  <button
+                    onClick={handleSdGenerate}
+                    disabled={!sdPrompt.trim() || sd.generating || !sd.checkpointPath}
+                    className={cn(
+                      'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all',
+                      sdPrompt.trim() && !sd.generating && sd.checkpointPath
+                        ? 'bg-pink-500 text-white hover:bg-pink-600'
+                        : 'bg-[var(--color-muted)] text-[var(--color-muted-foreground)] cursor-not-allowed'
+                    )}
+                  >
+                    {sd.generating ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3 fill-current" />}
+                    {sd.generating ? 'Generating…' : 'Generate'}
+                  </button>
+                </div>
+                {/* Checkpoint picker */}
+                <div className={cn(
+                  'rounded-lg border p-2.5 space-y-2',
+                  sd.checkpointPath ? 'border-green-500/20 bg-green-500/5' : 'border-yellow-500/30 bg-yellow-500/5'
+                )}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold text-[var(--color-muted-foreground)]">Model checkpoint (.ckpt)</span>
+                    {sd.checkpointPath && <span className="text-[10px] text-green-500 font-medium">● Ready</span>}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={sdCheckpointInput}
+                      onChange={(e) => setSdCheckpointInput(e.target.value)}
+                      placeholder="/path/to/sd-v1-4.ckpt"
+                      className="flex-1 min-w-0 text-[11px] font-mono rounded-md border border-[var(--color-input)] bg-transparent px-2 py-1 focus:outline-none focus:ring-1 focus:ring-pink-500/40"
+                    />
+                    <button
+                      onClick={async () => {
+                        const p = await bridge.workspace.pickFolder('Folder containing .ckpt file')
+                        if (p) setSdCheckpointInput(p)
+                      }}
+                      className="shrink-0 px-2 py-1 rounded-md border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-accent)] transition-colors"
+                      title="Browse folder"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <button
+                    onClick={() => { if (sdCheckpointInput.trim()) sd.setCheckpoint(sdCheckpointInput.trim()) }}
+                    disabled={!sdCheckpointInput.trim()}
+                    className={cn(
+                      'w-full py-1 rounded-md text-[11px] font-medium transition-all',
+                      sdCheckpointInput.trim()
+                        ? 'bg-pink-500 text-white hover:bg-pink-600'
+                        : 'bg-[var(--color-muted)] text-[var(--color-muted-foreground)] cursor-not-allowed'
+                    )}
+                  >
+                    Save checkpoint
+                  </button>
+                </div>
+                {sd.lastImages.length > 0 && (
+                  <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                    {sd.lastImages.slice(0, 4).map((p, i) => (
+                      <img key={i} src={`file://${p}`} className="w-14 h-14 rounded-lg object-cover border border-[var(--color-border)] shrink-0 cursor-pointer hover:opacity-80" title={p} onClick={() => (window as any).electron?.shell?.openPath?.(p)} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* OpenCode pill */}
+        <button
+          onClick={async () => {
+            if (!oc.installed) { await oc.install() }
+            else if (!oc.running) { await oc.start() }
+            else { setValue((v) => v.startsWith('/opencode') ? v : `/opencode ${v}`); textareaRef.current?.focus() }
+          }}
+          title={
+            !oc.installed ? 'Click to install OpenCode'
+            : oc.running ? 'Running — click to prefix your message with /opencode'
+            : 'Installed — click to start OpenCode server'
+          }
+          className={cn(
+            'flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all',
+            oc.running
+              ? 'bg-blue-500/10 border-blue-500/30 text-blue-500 hover:bg-blue-500/20'
+              : oc.installed
+                ? 'bg-[var(--color-muted)]/40 border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-blue-500/30 hover:text-blue-500'
+                : 'bg-[var(--color-muted)]/40 border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-blue-500/30 hover:text-blue-500'
+          )}
+        >
+          {oc.installing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Code2 className="w-3 h-3" />}
+          <span>OpenCode</span>
+          <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', oc.running ? 'bg-green-400' : oc.installed ? 'bg-yellow-400' : 'bg-gray-400')} />
+        </button>
+
+        {/* OpenClaude pill */}
+        <button
+          onClick={async () => {
+            if (!ocl.installed) { await ocl.install() }
+            else if (!ocl.running) { await ocl.start() }
+            else { setValue((v) => v.startsWith('/openclaude') ? v : `/openclaude ${v}`); textareaRef.current?.focus() }
+          }}
+          title={
+            !ocl.installed ? 'Click to install OpenClaude'
+            : ocl.running ? 'Running — click to prefix your message with /openclaude'
+            : 'Installed — click to start OpenClaude server'
+          }
+          className={cn(
+            'flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all',
+            ocl.running
+              ? 'bg-violet-500/10 border-violet-500/30 text-violet-500 hover:bg-violet-500/20'
+              : ocl.installed
+                ? 'bg-[var(--color-muted)]/40 border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-violet-500/30 hover:text-violet-500'
+                : 'bg-[var(--color-muted)]/40 border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-violet-500/30 hover:text-violet-500'
+          )}
+        >
+          {ocl.installing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Cpu className="w-3 h-3" />}
+          <span>OpenClaude</span>
+          <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', ocl.running ? 'bg-green-400' : ocl.installed ? 'bg-yellow-400' : 'bg-gray-400')} />
+        </button>
+      </div>
+
       <div className="flex gap-2 items-end">
         <button
           onClick={() => fileInputRef.current?.click()}
@@ -426,6 +696,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
           )}
         </div>
         <textarea
+          data-tour="chat-input"
           ref={textareaRef}
           value={value}
           onChange={(e) => { setValue(e.target.value); handleInput() }}

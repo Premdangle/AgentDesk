@@ -6,12 +6,17 @@ import { ChatWindow } from '../chat/ChatWindow'
 import { SearchPanel } from '../search/SearchPanel'
 import { TaskPanel } from '../tasks/TaskPanel'
 import { InstructionsEditor } from '../project/InstructionsEditor'
-import { AdminDashboard } from '../admin/AdminDashboard'
 import { DataExplorer } from '../data/DataExplorer'
 import { OpenClawPanel } from '../openclaw/OpenClawPanel'
 import { AirLLMPanel } from '../airllm/AirLLMPanel'
 import { LangChainPanel } from '../langchain/LangChainPanel'
+import { ObsidianClawPanel } from '../obsidianclaw/ObsidianClawPanel'
+import { FirecrawlPanel } from '../firecrawl/FirecrawlPanel'
+import { StableDiffusionPanel } from '../stablediffusion/StableDiffusionPanel'
+import { OpenCodePanel } from '../opencode/OpenCodePanel'
+import { OpenClaudePanel } from '../openclaude/OpenClaudePanel'
 import { useFileWatcher } from '../../hooks/useFileWatcher'
+import { useTour } from '../../hooks/useTour'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useFileStore } from '../../stores/fileStore'
 import { useSettingsStore, type Theme } from '../../stores/settingsStore'
@@ -21,11 +26,15 @@ const PANEL_COMPONENTS: Record<string, React.FC> = {
   search: SearchPanel,
   tasks: TaskPanel,
   instructions: InstructionsEditor,
-  admin: AdminDashboard,
   data: DataExplorer,
   openclaw: OpenClawPanel,
   airllm: AirLLMPanel,
   langchain: LangChainPanel,
+  obsidianclaw: ObsidianClawPanel,
+  firecrawl: FirecrawlPanel,
+  stablediffusion: StableDiffusionPanel,
+  opencode: OpenCodePanel,
+  openclaude: OpenClaudePanel,
 }
 
 export function AppLayout() {
@@ -34,7 +43,12 @@ export function AppLayout() {
   const { applyTheme } = useSettingsStore()
   const [activePanel, setActivePanel] = useState<SidebarPanel>(null)
 
+  const { runFirstRunIfNeeded } = useTour()
+
   useFileWatcher(workspace?.path ?? null)
+
+  // Auto-start onboarding tour on first ever launch
+  useEffect(() => { runFirstRunIfNeeded() }, [])
 
   // Load saved theme whenever the workspace changes
   useEffect(() => {
@@ -46,7 +60,7 @@ export function AppLayout() {
   }, [workspace?.path])
 
   const PanelComponent = activePanel ? PANEL_COMPONENTS[activePanel] : null
-  const isFullScreenPanel = activePanel === 'admin' || activePanel === 'data' || activePanel === 'openclaw' || activePanel === 'airllm' || activePanel === 'langchain'
+  const isFullScreenPanel = activePanel === 'data' || activePanel === 'openclaw' || activePanel === 'airllm' || activePanel === 'langchain' || activePanel === 'obsidianclaw' || activePanel === 'stablediffusion' || activePanel === 'opencode' || activePanel === 'openclaude'
 
   return (
     <div className="flex flex-col h-screen bg-[var(--color-background)]">

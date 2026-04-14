@@ -1,8 +1,9 @@
 import { useState, useCallback } from 'react'
-import { Search, FileText, RefreshCw } from 'lucide-react'
+import { Search, FileText, RefreshCw, HelpCircle } from 'lucide-react'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
+import { useTour } from '../../hooks/useTour'
 
 interface SearchResult {
   relPath: string
@@ -13,6 +14,7 @@ interface SearchResult {
 
 export function SearchPanel() {
   const { workspace } = useWorkspaceStore()
+  const { runFeatureTour } = useTour()
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchResult[]>([])
   const [searching, setSearching] = useState(false)
@@ -47,7 +49,7 @@ export function SearchPanel() {
   return (
     <div className="flex flex-col h-full">
       {/* Search input */}
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--color-border)]">
+      <div data-tour="search-input" className="flex items-center gap-2 px-3 py-2 border-b border-[var(--color-border)]">
         <Search className="w-3.5 h-3.5 text-[var(--color-muted-foreground)] shrink-0" />
         <input
           value={query}
@@ -56,7 +58,7 @@ export function SearchPanel() {
           placeholder="Search workspace..."
           className="flex-1 bg-transparent text-xs focus:outline-none placeholder:text-[var(--color-muted-foreground)]"
         />
-        <div className="flex items-center gap-0.5 text-[10px]">
+        <div data-tour="search-mode" className="flex items-center gap-0.5 text-[10px]">
           <button
             onClick={() => setMode('fulltext')}
             className={cn('px-1.5 py-0.5 rounded', mode === 'fulltext' ? 'bg-[var(--color-accent)] font-medium' : 'text-[var(--color-muted-foreground)]')}
@@ -70,8 +72,11 @@ export function SearchPanel() {
             Regex
           </button>
         </div>
-        <button onClick={handleRebuildIndex} title="Rebuild search index" className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
+        <button data-tour="search-rebuild" onClick={handleRebuildIndex} title="Rebuild search index" className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
           <RefreshCw className={cn('w-3 h-3', searching && 'animate-spin')} />
+        </button>
+        <button onClick={() => runFeatureTour('search')} title="Guide" className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
+          <HelpCircle className="w-3 h-3" />
         </button>
       </div>
 

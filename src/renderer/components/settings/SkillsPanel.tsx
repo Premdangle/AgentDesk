@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { FlaskConical, Bug, GitPullRequest, GitBranch, CheckCircle, GitCommit, Zap, Plus, Trash2, ChevronDown, ChevronRight, BookOpen, Search, CheckCircle2, Loader2, RefreshCw } from 'lucide-react'
+import { FlaskConical, Bug, GitPullRequest, GitBranch, CheckCircle, GitCommit, Zap, Plus, Trash2, ChevronDown, ChevronRight, BookOpen, Search, CheckCircle2, Loader2, RefreshCw, HelpCircle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useSkillsStore, type SkillDef } from '../../stores/skillsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useAgentStore } from '../../stores/agentStore'
 import { bridge } from '../../bridge/electron'
+import { useTour } from '../../hooks/useTour'
 
 const SKILLS_LIBRARY_PATH_KEY = 'skillsLibraryPath'
 const DEFAULT_REPOS = [
@@ -113,6 +114,7 @@ function SkillCard({ skill, enabled, workspacePath, agentName }: {
             </button>
           )}
           <button
+            data-tour="skills-assign"
             onClick={() => toggle(workspacePath, agentName, skill.id, !enabled)}
             className={cn(
               'w-9 h-5 rounded-full transition-colors relative',
@@ -251,6 +253,7 @@ function LibrarySkillCard({ skill, workspacePath, onInstalled, alreadyInstalled,
 export function SkillsPanel() {
   const workspace = useWorkspaceStore((s) => s.workspace)
   const activeAgent = useAgentStore((s) => s.activeAgent)
+  const { runFeatureTour } = useTour()
   const { skills, enabledIds, loading, load, saveCustom } = useSkillsStore()
 
   const [activeTab, setActiveTab] = useState<'skills' | 'library'>('skills')
@@ -410,9 +413,11 @@ export function SkillsPanel() {
   }, {})
 
   return (
-    <div className="space-y-4">
-      {/* Tab switcher */}
-      <div className="flex items-center gap-1 bg-(--color-muted)/40 rounded p-0.5 w-fit">
+    <div data-tour="skills-header" className="space-y-4">
+      {/* Header row with ? guide button */}
+      <div className="flex items-center justify-between">
+        {/* Tab switcher */}
+        <div className="flex items-center gap-1 bg-(--color-muted)/40 rounded p-0.5">
         <button
           onClick={() => setActiveTab('skills')}
           className={cn('px-3 py-1 rounded text-xs font-medium transition-colors',
@@ -429,6 +434,10 @@ export function SkillsPanel() {
         >
           <BookOpen className="w-3 h-3" />
           Library
+        </button>
+        </div>
+        <button onClick={() => runFeatureTour('skills')} title="Guide" className="p-1 rounded hover:bg-(--color-muted) text-muted-foreground">
+          <HelpCircle className="w-3.5 h-3.5" />
         </button>
       </div>
 
@@ -449,7 +458,7 @@ export function SkillsPanel() {
             <p className="text-sm text-muted-foreground">Loading skills…</p>
           ) : (
             <>
-              <div>
+              <div data-tour="skills-list">
                 <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">Built-in Skills</p>
                 <div className="space-y-2">
                   {builtinSkills.map((skill) => (
@@ -505,7 +514,7 @@ export function SkillsPanel() {
           </p>
 
           {/* Repo config + controls */}
-          <div className="rounded-lg border border-(--color-border) bg-(--color-surface) p-3 space-y-2">
+          <div data-tour="skills-repos" className="rounded-lg border border-(--color-border) bg-(--color-surface) p-3 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium">Skill Repositories</span>
               <div className="flex items-center gap-1.5">

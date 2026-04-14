@@ -26,6 +26,10 @@ import { registerOpenClawIpc } from './openclaw.ipc'
 import { registerAirllmIpc } from './airllm.ipc'
 import { registerLangchainIpc } from './langchain.ipc'
 import { registerPythonEnvIpc } from './pythonEnv.ipc'
+import { registerObsidianClawIpc } from './obsidianclaw.ipc'
+import { registerStableDiffusionIpc } from './stablediffusion.ipc'
+import { registerOpenCodeIpc } from './opencode.ipc'
+import { registerOpenClaudeIpc } from './openclaude.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -55,4 +59,8 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerAirllmIpc()
   registerLangchainIpc()
   registerPythonEnvIpc()
+  registerObsidianClawIpc(win)
+  registerStableDiffusionIpc(win)
+  registerOpenCodeIpc(win)
+  registerOpenClaudeIpc(win)
 }

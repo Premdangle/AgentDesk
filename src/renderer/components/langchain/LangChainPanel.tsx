@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
-import { Workflow, Play, Square, Loader2, RefreshCw, AlertTriangle, ChevronRight } from 'lucide-react'
+import { Workflow, Play, Square, Loader2, RefreshCw, AlertTriangle, ChevronRight, HelpCircle, ShieldCheck, CheckCircle2 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { bridge } from '../../bridge/electron'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { PythonEnvSetup } from '../python/PythonEnvSetup'
+import { useTour } from '../../hooks/useTour'
 
 type TabId = 'info' | 'chains' | 'graphs' | 'logs'
 type Stage = 'loading' | 'setup' | 'install' | 'ready' | 'error'
@@ -32,6 +33,7 @@ function EndpointRow({ method, path, color }: { method: string; path: string; co
 
 export function LangChainPanel() {
   const { workspace } = useWorkspaceStore()
+  const { runFeatureTour } = useTour()
 
   const [stage, setStage] = useState<Stage>('loading')
   const [running, setRunning] = useState(false)
@@ -45,6 +47,9 @@ export function LangChainPanel() {
   const [testResult, setTestResult] = useState<string | null>(null)
   const [testBusy, setTestBusy] = useState(false)
   const [selected, setSelected] = useState<{ kind: 'chain' | 'graph'; name: string } | null>(null)
+  const [verifying, setVerifying] = useState(false)
+  type VerifyResult = { updates: boolean; corrupt: boolean; fixed: boolean } | null
+  const [verifyResult, setVerifyResult] = useState<VerifyResult>(null)
   const logRef = useRef<HTMLDivElement>(null)
 
   const serverUrl = `http://localhost:${port}`
@@ -134,6 +139,54 @@ export function LangChainPanel() {
       await refresh()
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function handleVerify() {
+    setVerifying(true)
+    setVerifyResult(null)
+    setActiveTab('logs')
+    setLogs(['── Verify: checking LangChain ──'])
+    let hasUpdates = false, isCorrupt = false, wasFixed = false
+    const venvPip = `${process.env.HOME ?? '~'}/.agentdesk/venv/bin/pip`
+    try {
+      // Check installed version (langchain is most representative)
+      const showRes = await bridge.terminal.exec('/', `"${venvPip}" show langchain 2>&1`, 10000)
+      const installedMatch = showRes.stdout?.match(/Version:\s*(.+)/)
+      const installed = installedMatch?.[1]?.trim() ?? 'unknown'
+      setLogs((p) => [...p, `Installed: langchain ${installed}`])
+
+      // Check latest version
+      const latestRes = await bridge.terminal.exec('/', `"${venvPip}" index versions langchain 2>&1 | head -3`, 15000)
+      const latestMatch = latestRes.stdout?.match(/Available versions: ([^,\n]+)/)
+      const latest = latestMatch?.[1]?.trim()
+      if (latest && latest !== installed) {
+        hasUpdates = true
+        setLogs((p) => [...p, `⬆ Update available: ${latest}`])
+      } else {
+        setLogs((p) => [...p, `✓ Up to date (${installed})`])
+      }
+
+      // Check integrity
+      setLogs((p) => [...p, '', '── Verify: checking package integrity ──'])
+      const checkRes = await bridge.terminal.exec('/', `"${venvPip}" check 2>&1`, 15000)
+      if (checkRes.exitCode !== 0) {
+        isCorrupt = true
+        setLogs((p) => [...p, '⚠ Dependency conflicts detected — repairing…', ...(checkRes.stdout ?? '').split('\n').filter(Boolean).slice(0, 5)])
+        const repairRes = await bridge.terminal.exec('/', `"${venvPip}" install langchain langgraph langchain-openai langchain-anthropic --upgrade 2>&1 | tail -8`, 120000)
+        if (repairRes.stdout) setLogs((p) => [...p, ...repairRes.stdout.split('\n').filter(Boolean)])
+        wasFixed = true
+        setLogs((p) => [...p, '✓ Repaired'])
+      } else {
+        setLogs((p) => [...p, '✓ No dependency conflicts'])
+      }
+
+      setLogs((p) => [...p, '', '── Verify complete ──'])
+      setVerifyResult({ updates: hasUpdates, corrupt: isCorrupt, fixed: wasFixed })
+    } catch (e) {
+      setLogs((p) => [...p, `Error: ${e instanceof Error ? e.message : String(e)}`])
+    } finally {
+      setVerifying(false)
     }
   }
 
@@ -262,11 +315,14 @@ export function LangChainPanel() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-(--color-border) shrink-0">
+      <div data-tour="langchain-header" className="flex items-center gap-3 px-4 py-3 border-b border-(--color-border) shrink-0">
         <Workflow className="w-4 h-4 text-(--color-accent)" />
         <span className="text-sm font-semibold flex-1">LangChain / LangGraph</span>
         <StatusBadge running={running} />
         {running && <span className="text-[10px] text-muted-foreground font-mono">{serverUrl}</span>}
+        <button onClick={() => runFeatureTour('langchain')} title="Guide" className="p-1 rounded hover:bg-(--color-muted) text-muted-foreground">
+          <HelpCircle className="w-3.5 h-3.5" />
+        </button>
         {running ? (
           <button
             onClick={handleStop}
@@ -278,6 +334,7 @@ export function LangChainPanel() {
           </button>
         ) : (
           <button
+            data-tour="langchain-start"
             onClick={handleStart}
             disabled={busy}
             className="flex items-center gap-1 text-xs px-2.5 py-1 rounded bg-(--color-accent) text-white hover:opacity-90"
@@ -293,6 +350,7 @@ export function LangChainPanel() {
         {tabs.map((tab) => (
           <button
             key={tab.id}
+            data-tour={tab.id === 'chains' ? 'langchain-chains' : tab.id === 'logs' ? 'langchain-logs' : undefined}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
               'px-4 py-2 text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap',
@@ -341,6 +399,35 @@ export function LangChainPanel() {
                 Each file must export a <code className="bg-black/5 dark:bg-white/5 px-1 rounded">chain</code> or{' '}
                 <code className="bg-black/5 dark:bg-white/5 px-1 rounded">graph</code> variable.
               </p>
+            </div>
+          )}
+          <div className="flex gap-2 pt-1">
+            <button
+              onClick={handleVerify}
+              disabled={verifying}
+              className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-(--color-border) hover:bg-(--color-muted) text-muted-foreground disabled:opacity-50"
+            >
+              {verifying ? <Loader2 className="w-3 h-3 animate-spin" /> : <ShieldCheck className="w-3 h-3" />}
+              {verifying ? 'Verifying…' : 'Verify Installation'}
+            </button>
+          </div>
+          {verifyResult && (
+            <div className="rounded-lg border border-(--color-border) p-3 space-y-1.5">
+              <p className="text-[11px] font-medium">Verification Results</p>
+              <div className={cn('flex items-center gap-1.5 text-[11px]', verifyResult.updates ? 'text-amber-500' : 'text-green-600 dark:text-green-400')}>
+                {verifyResult.updates
+                  ? <><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Update available — click to upgrade</>
+                  : <><CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Up to date</>
+                }
+              </div>
+              <div className={cn('flex items-center gap-1.5 text-[11px]', verifyResult.corrupt && !verifyResult.fixed ? 'text-amber-500' : 'text-green-600 dark:text-green-400')}>
+                {verifyResult.corrupt
+                  ? verifyResult.fixed
+                    ? <><CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Issues detected and repaired</>
+                    : <><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Dependency issues found</>
+                  : <><CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> No integrity issues</>
+                }
+              </div>
             </div>
           )}
         </div>

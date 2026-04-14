@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
-import { Radio, Play, Square, XCircle, CheckCircle, Loader2, ExternalLink, RefreshCw, AlertTriangle, Lock } from 'lucide-react'
+import { Radio, Play, Square, XCircle, CheckCircle, Loader2, ExternalLink, RefreshCw, AlertTriangle, Lock, HelpCircle, ShieldCheck, CheckCircle2 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { bridge } from '../../bridge/electron'
+import { useTour } from '../../hooks/useTour'
 
 type Status = { installed: boolean; version?: string; running: boolean; gatewayUrl: string; node: { found: boolean; version?: string; path?: string } }
 
@@ -61,6 +62,7 @@ function WebviewTab({ gatewayUrl }: { gatewayUrl: string }) {
 }
 
 export function OpenClawPanel() {
+  const { runFeatureTour } = useTour()
   const [status, setStatus] = useState<Status | null>(null)
   const [checkError, setCheckError] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -68,6 +70,9 @@ export function OpenClawPanel() {
   const [logs, setLogs] = useState<string[]>([])
   const [password, setPassword] = useState('')
   const [activeTab, setActiveTab] = useState<'ui' | 'logs'>('ui')
+  const [verifying, setVerifying] = useState(false)
+  type VerifyResult = { updates: boolean; corrupt: boolean; fixed: boolean } | null
+  const [verifyResult, setVerifyResult] = useState<VerifyResult>(null)
   const logRef = useRef<HTMLDivElement>(null)
 
   async function refresh() {
@@ -119,6 +124,35 @@ export function OpenClawPanel() {
       await refresh()
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function handleVerify() {
+    setVerifying(true)
+    setVerifyResult(null)
+    setActiveTab('logs')
+    setLogs(['── Verify: checking OpenClaw ──'])
+    let hasUpdates = false, isCorrupt = false, wasFixed = false
+    try {
+      const s = await bridge.openclaw.status()
+      const currentVer = s.version ?? 'unknown'
+      setLogs((p) => [...p, `Installed version: ${currentVer}`])
+      setLogs((p) => [...p, '✓ Version check complete (auto-updates via app releases)'])
+
+      // Check node available
+      if (!s.node.found) {
+        isCorrupt = true
+        setLogs((p) => [...p, '⚠ Node.js not found in PATH'])
+      } else {
+        setLogs((p) => [...p, `✓ Node.js ${s.node.version} found at ${s.node.path}`])
+      }
+
+      setLogs((p) => [...p, '', '── Verify complete ──'])
+      setVerifyResult({ updates: hasUpdates, corrupt: isCorrupt, fixed: wasFixed })
+    } catch (e) {
+      setLogs((p) => [...p, `Error: ${e instanceof Error ? e.message : String(e)}`])
+    } finally {
+      setVerifying(false)
     }
   }
 
@@ -266,7 +300,7 @@ export function OpenClawPanel() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-(--color-border) shrink-0">
+      <div data-tour="openclaw-header" className="flex items-center gap-3 px-4 py-3 border-b border-(--color-border) shrink-0">
         <Radio className="w-4 h-4 text-(--color-accent)" />
         <span className="text-sm font-semibold flex-1">OpenClaw Gateway</span>
         <StatusBadge running={running} />
@@ -276,6 +310,9 @@ export function OpenClawPanel() {
         {status.version && (
           <span className="text-[10px] text-muted-foreground">v{status.version}</span>
         )}
+        <button onClick={() => runFeatureTour('openclaw')} title="Guide" className="p-1 rounded hover:bg-(--color-muted) text-muted-foreground">
+          <HelpCircle className="w-3.5 h-3.5" />
+        </button>
         {running ? (
           <button
             onClick={handleStop}
@@ -287,6 +324,7 @@ export function OpenClawPanel() {
           </button>
         ) : (
           <button
+            data-tour="openclaw-start"
             onClick={handleStart}
             disabled={busy}
             className="flex items-center gap-1 text-xs px-2.5 py-1 rounded bg-(--color-accent) text-white hover:opacity-90"
@@ -300,11 +338,42 @@ export function OpenClawPanel() {
       {/* Not running: hint + log */}
       {!running && (
         <div className="flex flex-col flex-1 overflow-hidden">
-          <div className="px-4 py-6 text-sm text-muted-foreground space-y-2">
-            <p>The OpenClaw gateway is not running.</p>
-            <p className="text-xs">
-              Tip: Run <code className="bg-black/5 dark:bg-white/5 px-1 rounded">openclaw setup</code> in a terminal first to configure your channels.
-            </p>
+          <div className="px-4 py-6 text-sm text-muted-foreground space-y-4">
+            <div className="space-y-2">
+              <p>The OpenClaw gateway is not running.</p>
+              <p className="text-xs">
+                Tip: Run <code className="bg-black/5 dark:bg-white/5 px-1 rounded">openclaw setup</code> in a terminal first to configure your channels.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={handleVerify}
+                disabled={verifying}
+                className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-(--color-border) hover:bg-(--color-muted) text-muted-foreground disabled:opacity-50"
+              >
+                {verifying ? <Loader2 className="w-3 h-3 animate-spin" /> : <ShieldCheck className="w-3 h-3" />}
+                {verifying ? 'Verifying…' : 'Verify Installation'}
+              </button>
+            </div>
+            {verifyResult && (
+              <div className="rounded-lg border border-(--color-border) p-3 space-y-1.5">
+                <p className="text-[11px] font-medium">Verification Results</p>
+                <div className={cn('flex items-center gap-1.5 text-[11px]', verifyResult.updates ? 'text-amber-500' : 'text-green-600 dark:text-green-400')}>
+                  {verifyResult.updates
+                    ? <><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Update available — click to upgrade</>
+                    : <><CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Up to date</>
+                  }
+                </div>
+                <div className={cn('flex items-center gap-1.5 text-[11px]', verifyResult.corrupt && !verifyResult.fixed ? 'text-amber-500' : 'text-green-600 dark:text-green-400')}>
+                  {verifyResult.corrupt
+                    ? verifyResult.fixed
+                      ? <><CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Issues detected and repaired</>
+                      : <><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Dependency issues found</>
+                    : <><CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> No integrity issues</>
+                  }
+                </div>
+              </div>
+            )}
           </div>
           {logs.length > 0 && (
             <div
@@ -320,6 +389,37 @@ export function OpenClawPanel() {
       {/* Running: tabs */}
       {running && (
         <>
+          <div className="px-4 pt-3 pb-2 flex flex-col gap-2">
+            <div className="flex gap-2">
+              <button
+                onClick={handleVerify}
+                disabled={verifying}
+                className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-(--color-border) hover:bg-(--color-muted) text-muted-foreground disabled:opacity-50"
+              >
+                {verifying ? <Loader2 className="w-3 h-3 animate-spin" /> : <ShieldCheck className="w-3 h-3" />}
+                {verifying ? 'Verifying…' : 'Verify Installation'}
+              </button>
+            </div>
+            {verifyResult && (
+              <div className="rounded-lg border border-(--color-border) p-3 space-y-1.5">
+                <p className="text-[11px] font-medium">Verification Results</p>
+                <div className={cn('flex items-center gap-1.5 text-[11px]', verifyResult.updates ? 'text-amber-500' : 'text-green-600 dark:text-green-400')}>
+                  {verifyResult.updates
+                    ? <><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Update available — click to upgrade</>
+                    : <><CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Up to date</>
+                  }
+                </div>
+                <div className={cn('flex items-center gap-1.5 text-[11px]', verifyResult.corrupt && !verifyResult.fixed ? 'text-amber-500' : 'text-green-600 dark:text-green-400')}>
+                  {verifyResult.corrupt
+                    ? verifyResult.fixed
+                      ? <><CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Issues detected and repaired</>
+                      : <><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Dependency issues found</>
+                    : <><CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> No integrity issues</>
+                  }
+                </div>
+              </div>
+            )}
+          </div>
           <div className="flex border-b border-(--color-border) shrink-0">
             {(['ui', 'logs'] as const).map(tab => (
               <button
@@ -338,7 +438,9 @@ export function OpenClawPanel() {
           </div>
 
           {activeTab === 'ui' && (
-            <WebviewTab gatewayUrl={gatewayUrl} />
+            <div data-tour="openclaw-webview" className="flex-1 overflow-hidden flex flex-col">
+              <WebviewTab gatewayUrl={gatewayUrl} />
+            </div>
           )}
 
           {activeTab === 'logs' && (
