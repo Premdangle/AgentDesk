@@ -1,14 +1,13 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
   MessageSquare, Brain, Database, FileText, Activity, ListTodo,
-  RefreshCw, ChevronRight, ChevronDown, Search, Download, X,
-  Clock, CheckCircle, XCircle, AlertCircle, Loader2, Table2, Eye
+  RefreshCw, ChevronRight, ChevronDown,
+  Clock, CheckCircle, XCircle, Loader2, Table2, Eye
 } from 'lucide-react'
 import { bridge } from '../../bridge/electron'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useAgentStore } from '../../stores/agentStore'
 import { cn } from '../../lib/utils'
-import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -17,7 +16,7 @@ type Tab = 'chats' | 'memory' | 'training' | 'audit' | 'usage' | 'tasks' | 'file
 
 interface ChatMessage { role: string; content: string; timestamp?: number }
 interface MemoryEntry { id: string; content: string; type: string; createdAt: number; accessCount: number }
-interface AuditEntry { timestamp: string; actor: string; action: string; resource: string; result: string }
+interface AuditEntry { timestamp: number; actor: string; action: string; resource: string; result: string }
 interface UsageSummary {
   totalCalls: number
   totalCostUsd: number
@@ -358,7 +357,7 @@ function AuditTab() {
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-medium">{e.action}</span>
-                <span className="text-[10px] text-muted-foreground truncate max-w-[180px]">{e.resource}</span>
+                <span className="text-[10px] text-muted-foreground truncate max-w-45">{e.resource}</span>
               </div>
               <div className="flex gap-3 mt-0.5 text-[10px] text-muted-foreground">
                 <span>{e.actor}</span>
@@ -569,13 +568,13 @@ function FilesTab() {
     try {
       const data = await bridge.files.listTree(workspace.path)
       const flat: Array<{ relPath: string; name: string }> = []
-      function flatten(nodes: Array<{ path: string; name: string; type: string; children?: typeof nodes }>) {
+      function flatten(nodes: typeof data) {
         for (const n of nodes) {
-          if (n.type === 'file') flat.push({ relPath: n.path, name: n.name })
+          if (!n.isDirectory) flat.push({ relPath: n.relPath, name: n.name })
           if (n.children) flatten(n.children)
         }
       }
-      flatten(data as Parameters<typeof flatten>[0])
+      flatten(data)
       setTree(flat)
     } catch { setTree([]) }
     setLoading(false)
@@ -613,7 +612,7 @@ function FilesTab() {
             <tbody>
               {rows.slice(0, 500).map((row, i) => (
                 <tr key={i} className="even:bg-(--color-muted)/20">
-                  {row.map((cell, j) => <td key={j} className="px-2 py-1 border border-(--color-border) max-w-[200px] truncate">{cell.trim()}</td>)}
+                  {row.map((cell, j) => <td key={j} className="px-2 py-1 border border-(--color-border) max-w-50 truncate">{cell.trim()}</td>)}
                 </tr>
               ))}
             </tbody>
