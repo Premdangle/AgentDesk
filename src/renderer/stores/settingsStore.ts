@@ -2,7 +2,10 @@ import { create } from 'zustand'
 import { bridge } from '../bridge/electron'
 import type { ProviderId } from '../types/provider'
 
-type Theme = 'light' | 'dark' | 'system'
+export type Theme = 'light' | 'dark' | 'system' | 'retro' | 'ocean' | 'forest' | 'sunset' | 'lavender' | 'mocha' | 'midnight' | 'rose' | 'nord' | 'solarized' | 'dracula' | 'slate'
+
+const DARK_THEMES = new Set<Theme>(['dark', 'retro', 'ocean', 'forest', 'sunset', 'mocha', 'midnight', 'nord', 'solarized', 'dracula'])
+const ALL_THEME_CLASSES = ['theme-retro', 'theme-ocean', 'theme-forest', 'theme-sunset', 'theme-lavender', 'theme-mocha', 'theme-midnight', 'theme-rose', 'theme-nord', 'theme-solarized', 'theme-dracula', 'theme-slate']
 
 interface SettingsState {
   theme: Theme
@@ -15,10 +18,15 @@ interface SettingsState {
 }
 
 function applyThemeToDocument(theme: Theme) {
-  const isDark =
-    theme === 'dark' ||
-    (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  document.documentElement.classList.toggle('dark', isDark)
+  const resolved: Theme = theme === 'system'
+    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : theme
+  const el = document.documentElement
+  el.classList.remove(...ALL_THEME_CLASSES)
+  el.classList.toggle('dark', DARK_THEMES.has(resolved))
+  if (resolved !== 'light' && resolved !== 'dark') {
+    el.classList.add(`theme-${resolved}`)
+  }
 }
 
 export const useSettingsStore = create<SettingsState>((set) => ({

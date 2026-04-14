@@ -10,7 +10,7 @@ export function registerTerminalIpc(): void {
       const { workspacePath, command, timeoutMs } = payload ?? {}
       if (!command) return { stdout: '', stderr: 'Error: no command provided', exitCode: 1, durationMs: 0 }
       const result = await runCommand(workspacePath, command, timeoutMs)
-      audit(workspacePath, 'user', 'terminal_exec', command, result.exitCode === 0 ? 'success' : 'failure')
+      if (workspacePath) audit(workspacePath, 'user', 'terminal_exec', command, result.exitCode === 0 ? 'success' : 'failure')
       return result
     }
   )
@@ -21,7 +21,7 @@ export function registerTerminalIpc(): void {
       const { workspacePath, command, password, timeoutMs } = payload ?? {}
       if (!command || !password) return { stdout: '', stderr: 'Error: command and password required', exitCode: 1, durationMs: 0 }
       const result = await runSudoCommand(workspacePath, command, password, timeoutMs)
-      audit(workspacePath, 'user', 'terminal_sudo', command, result.exitCode === 0 ? 'success' : 'failure')
+      if (workspacePath) audit(workspacePath, 'user', 'terminal_sudo', command, result.exitCode === 0 ? 'success' : 'failure')
       return result
     }
   )
