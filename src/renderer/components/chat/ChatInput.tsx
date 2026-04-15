@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect, type KeyboardEvent } from 're
 import {
   Send, Square, X, Database, ClipboardList, Wrench, Brain,
   Search, Trash2, FileText, Pin, FolderOpen, Terminal, Bot, Zap, BookOpen, RefreshCw, Plus, Paperclip, Palette,
-  ImageIcon, Code2, ChevronUp, Loader2, Play, Cpu,
+  ImageIcon, Code2, ChevronUp, Loader2, Play, Cpu, Download,
 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useChatStore } from '../../stores/chatStore'
@@ -73,6 +73,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
   const [sdPrompt, setSdPrompt] = useState('')
   const [sdSize, setSdSize] = useState<'512x512' | '768x512' | '512x768'>('512x512')
   const [sdCheckpointInput, setSdCheckpointInput] = useState('')
+  const [sdShowCatalog, setSdShowCatalog] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const commandListRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -95,6 +96,17 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
     oc.loadStatus()
     ocl.loadStatus()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load catalog + downloaded models when SD popup opens
+  useEffect(() => {
+    if (showSdPopup && !sd.catalogLoaded) {
+      sd.loadCatalog()
+      sd.loadDownloadedModels()
+    }
+    if (showSdPopup) {
+      sd.loadDownloadedModels()
+    }
+  }, [showSdPopup]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (sd.checkpointPath) setSdCheckpointInput(sd.checkpointPath)
@@ -531,47 +543,131 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
                     {sd.generating ? 'Generating…' : 'Generate'}
                   </button>
                 </div>
-                {/* Checkpoint picker */}
-                <div className={cn(
-                  'rounded-lg border p-2.5 space-y-2',
-                  sd.checkpointPath ? 'border-green-500/20 bg-green-500/5' : 'border-yellow-500/30 bg-yellow-500/5'
-                )}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold text-[var(--color-muted-foreground)]">Model checkpoint (.ckpt)</span>
-                    {sd.checkpointPath && <span className="text-[10px] text-green-500 font-medium">● Ready</span>}
-                  </div>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={sdCheckpointInput}
-                      onChange={(e) => setSdCheckpointInput(e.target.value)}
-                      placeholder="/path/to/sd-v1-4.ckpt"
-                      className="flex-1 min-w-0 text-[11px] font-mono rounded-md border border-[var(--color-input)] bg-transparent px-2 py-1 focus:outline-none focus:ring-1 focus:ring-pink-500/40"
-                    />
+                {/* Model section */}
+                {sd.checkpointPath ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-green-500/20 bg-green-500/5 px-2.5 py-2">
+                    <span className="text-[10px] text-green-500 font-semibold shrink-0">● Active</span>
+                    <span className="flex-1 text-[11px] font-mono truncate text-[var(--color-foreground)]" title={sd.checkpointPath}>
+                      {sd.checkpointPath.split('/').pop()}
+                    </span>
                     <button
-                      onClick={async () => {
-                        const p = await bridge.workspace.pickFolder('Folder containing .ckpt file')
-                        if (p) setSdCheckpointInput(p)
-                      }}
-                      className="shrink-0 px-2 py-1 rounded-md border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-accent)] transition-colors"
-                      title="Browse folder"
+                      onClick={() => setSdShowCatalog((v) => !v)}
+                      className="text-[10px] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] shrink-0"
                     >
-                      <FolderOpen className="w-3.5 h-3.5" />
+                      {sdShowCatalog ? 'Hide' : 'Change'}
                     </button>
                   </div>
+                ) : (
                   <button
-                    onClick={() => { if (sdCheckpointInput.trim()) sd.setCheckpoint(sdCheckpointInput.trim()) }}
-                    disabled={!sdCheckpointInput.trim()}
-                    className={cn(
-                      'w-full py-1 rounded-md text-[11px] font-medium transition-all',
-                      sdCheckpointInput.trim()
-                        ? 'bg-pink-500 text-white hover:bg-pink-600'
-                        : 'bg-[var(--color-muted)] text-[var(--color-muted-foreground)] cursor-not-allowed'
-                    )}
+                    onClick={() => setSdShowCatalog((v) => !v)}
+                    className="flex items-center justify-between w-full rounded-lg border border-yellow-500/40 bg-yellow-500/10 px-2.5 py-2 hover:bg-yellow-500/15 transition-colors"
                   >
-                    Save checkpoint
+                    <span className="text-[11px] text-yellow-600 font-medium">⚠ No model selected — click to browse</span>
+                    <ChevronUp className={cn('w-3.5 h-3.5 text-yellow-500 transition-transform', sdShowCatalog ? '' : 'rotate-180')} />
                   </button>
-                </div>
+                )}
+
+                {/* Inline catalog */}
+                {sdShowCatalog && (
+                  <div className="rounded-lg border border-[var(--color-border)] overflow-hidden">
+                    <div className="px-2.5 py-1.5 bg-pink-500/5 border-b border-[var(--color-border)] flex items-center gap-1.5">
+                      <ImageIcon className="w-3 h-3 text-pink-500" />
+                      <span className="text-[10px] font-semibold text-pink-500">Model Catalog</span>
+                      <span className="text-[10px] text-[var(--color-muted-foreground)] ml-auto">{sd.downloadedModels.length} downloaded</span>
+                    </div>
+                    <div className="max-h-52 overflow-y-auto divide-y divide-[var(--color-border)]">
+                      {sd.catalog.map((model) => {
+                        const downloaded = sd.downloadedModels.find(d => d.id === model.id || d.filename === model.filename)
+                        const isActive = !!sd.checkpointPath && !!downloaded && sd.checkpointPath === downloaded.filePath
+                        const dlProgress = sd.downloading[model.id]
+                        const isDownloading = !!dlProgress
+                        return (
+                          <div key={model.id} className={cn('px-2.5 py-2 flex items-start gap-2', isActive ? 'bg-purple-500/5' : '')}>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[11px] font-semibold truncate">{model.name}</span>
+                                <span className={cn(
+                                  'text-[9px] px-1 py-0.5 rounded font-bold uppercase',
+                                  model.architecture === 'SDXL' ? 'bg-violet-500/15 text-violet-500'
+                                  : model.architecture === 'SD 2.x' ? 'bg-blue-500/15 text-blue-500'
+                                  : 'bg-green-500/15 text-green-600'
+                                )}>{model.architecture}</span>
+                                {model.tags.includes('recommended') && (
+                                  <span className="text-[9px] px-1 py-0.5 rounded font-bold uppercase bg-amber-500/15 text-amber-600">Recommended</span>
+                                )}
+                              </div>
+                              <p className="text-[10px] text-[var(--color-muted-foreground)] leading-relaxed mt-0.5 line-clamp-2">{model.description}</p>
+                              <span className="text-[10px] text-[var(--color-muted-foreground)]">{model.sizeGB} GB</span>
+                              {isDownloading && (
+                                <div className="mt-1 h-1 rounded-full bg-[var(--color-muted)] overflow-hidden">
+                                  <div className="h-full rounded-full bg-pink-500 transition-all" style={{ width: `${dlProgress.pct}%` }} />
+                                </div>
+                              )}
+                            </div>
+                            <div className="shrink-0 flex items-center gap-1">
+                              {isActive && (
+                                <span className="text-[10px] text-purple-500 font-semibold">✓ Active</span>
+                              )}
+                              {downloaded && !isActive && (
+                                <button
+                                  onClick={() => { sd.useModel(downloaded.filePath); setSdShowCatalog(false) }}
+                                  className="text-[11px] px-2 py-1 rounded bg-purple-500 text-white font-semibold hover:bg-purple-600"
+                                >
+                                  Use
+                                </button>
+                              )}
+                              {!downloaded && !isDownloading && (
+                                <button
+                                  onClick={() => sd.downloadModel(model.id)}
+                                  className="text-[11px] px-2 py-1 rounded bg-pink-500 text-white font-semibold hover:bg-pink-600 flex items-center gap-1"
+                                >
+                                  <Download className="w-2.5 h-2.5" />Get
+                                </button>
+                              )}
+                              {isDownloading && (
+                                <button
+                                  onClick={() => sd.cancelDownload(model.id)}
+                                  className="text-[11px] px-2 py-1 rounded border border-red-500/30 text-red-500 hover:bg-red-500/10 flex items-center gap-1"
+                                >
+                                  <X className="w-2.5 h-2.5" />{dlProgress.pct}%
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                    {/* Manual path fallback */}
+                    <div className="px-2.5 py-2 border-t border-[var(--color-border)] bg-[var(--color-muted)]/20">
+                      <p className="text-[10px] text-[var(--color-muted-foreground)] mb-1.5">Or enter path to an existing file:</p>
+                      <div className="flex gap-1">
+                        <input
+                          type="text"
+                          value={sdCheckpointInput}
+                          onChange={(e) => setSdCheckpointInput(e.target.value)}
+                          placeholder="/path/to/model.safetensors"
+                          className="flex-1 min-w-0 text-[10px] font-mono rounded border border-[var(--color-input)] bg-transparent px-2 py-1 focus:outline-none focus:ring-1 focus:ring-pink-500/40"
+                        />
+                        <button
+                          onClick={async () => {
+                            const p = await bridge.workspace.pickFolder('Folder containing model file')
+                            if (p) setSdCheckpointInput(p)
+                          }}
+                          className="shrink-0 px-1.5 py-1 rounded border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)]"
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                        </button>
+                        <button
+                          onClick={() => { if (sdCheckpointInput.trim()) { sd.setCheckpoint(sdCheckpointInput.trim()); setSdShowCatalog(false) } }}
+                          disabled={!sdCheckpointInput.trim()}
+                          className="shrink-0 px-2 py-1 rounded bg-pink-500 text-white text-[10px] font-semibold hover:bg-pink-600 disabled:opacity-40"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {sd.lastImages.length > 0 && (
                   <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                     {sd.lastImages.slice(0, 4).map((p, i) => (

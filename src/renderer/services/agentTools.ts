@@ -1,4 +1,5 @@
 import { bridge } from '../bridge/electron'
+import { useSkillSeekersStore } from '../stores/skillSeekersStore'
 
 // ── Tool type definitions ────────────────────────────────────────────────────
 
@@ -472,6 +473,54 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
         prompt: { type: 'string', description: 'Task or question for OpenClaude' },
       },
       required: ['prompt'],
+    },
+  },
+  {
+    name: 'skillseekers_create',
+    description: 'Ingest any source (URL, GitHub repo, PDF, video, Jupyter notebook, OpenAPI spec, Notion page, etc.) and export an AI-ready skill file for a target platform. Requires Skill Seekers server to be running.',
+    parameters: {
+      type: 'object',
+      properties: {
+        source:      { type: 'string', description: 'URL, file path, or GitHub repo to ingest' },
+        target:      { type: 'string', description: 'Target platform', enum: ['claude','gemini','openai','opencode','langchain','llama-index','haystack','chroma','weaviate','qdrant','faiss','pinecone','markdown','minimax','kimi','deepseek','qwen','openrouter','together','fireworks'] },
+        source_type: { type: 'string', description: 'Override source type detection (web, github, pdf, video, jupyter, local, openapi, notion, confluence, word, epub, asciidoc, pptx, html, rss, manpage, chat, config)' },
+        output_dir:  { type: 'string', description: 'Output directory for the generated skill file (optional)' },
+      },
+      required: ['source', 'target'],
+    },
+  },
+  {
+    name: 'skillseekers_package',
+    description: 'Re-export an existing Skill Seekers skill file to a different target platform.',
+    parameters: {
+      type: 'object',
+      properties: {
+        skill_path: { type: 'string', description: 'Path to the existing skill file' },
+        target:     { type: 'string', description: 'Target platform to package for', enum: ['claude','gemini','openai','opencode','langchain','llama-index','haystack','chroma','weaviate','qdrant','faiss','pinecone','markdown'] },
+      },
+      required: ['skill_path', 'target'],
+    },
+  },
+  {
+    name: 'skillseekers_list_configs',
+    description: 'List available Skill Seekers config presets (react, godot, blender, claude-code, unity, etc.).',
+    parameters: {
+      type: 'object',
+      properties: {
+        filter: { type: 'string', description: 'Optional filter string to search preset names' },
+      },
+    },
+  },
+  {
+    name: 'skillseekers_run_workflow',
+    description: 'Run a named Skill Seekers YAML workflow preset (e.g. api-documentation, testing-focus, microservices-patterns).',
+    parameters: {
+      type: 'object',
+      properties: {
+        workflow_name: { type: 'string', description: 'Name of the workflow preset to run' },
+        target:        { type: 'string', description: 'Target platform', enum: ['claude','gemini','openai','opencode','langchain','llama-index','haystack','chroma','weaviate','qdrant','faiss','pinecone','markdown'] },
+      },
+      required: ['workflow_name', 'target'],
     },
   },
 ]
@@ -1101,6 +1150,53 @@ export async function executeTool(
       const ocResult = await bridge.openclaude.ask(ocPrompt, workspacePath)
       if (!ocResult.ok) return { id, content: `OpenClaude error: ${ocResult.error}`, isError: true }
       return { id, content: ocResult.result ?? '(no response)', isError: false }
+    }
+
+    case 'skillseekers_create': {
+      if (!useSkillSeekersStore.getState().running)
+        return { id, content: 'Skill Seekers servers are not running. Open the Skill Seekers panel and click Start.', isError: true }
+      const ssResult = await (bridge as any).skillseekers.create({
+        source:     args['source'] as string,
+        target:     args['target'] as string,
+        sourceType: args['source_type'] as string | undefined,
+        outputDir:  args['output_dir'] as string | undefined,
+      })
+      if (!ssResult.ok) return { id, content: `Skill Seekers error: ${ssResult.error}`, isError: true }
+      return { id, content: ssResult.outputPath ? `Skill created at: ${ssResult.outputPath}` : 'Skill created successfully.', isError: false }
+    }
+
+    case 'skillseekers_package': {
+      if (!useSkillSeekersStore.getState().running)
+        return { id, content: 'Skill Seekers servers are not running. Open the Skill Seekers panel and click Start.', isError: true }
+      const ssResult = await (bridge as any).skillseekers.create({
+        source:     args['skill_path'] as string,
+        target:     args['target'] as string,
+        sourceType: 'local',
+      })
+      if (!ssResult.ok) return { id, content: `Skill Seekers package error: ${ssResult.error}`, isError: true }
+      return { id, content: ssResult.outputPath ? `Packaged to: ${ssResult.outputPath}` : 'Packaging complete.', isError: false }
+    }
+
+    case 'skillseekers_list_configs': {
+      if (!useSkillSeekersStore.getState().running)
+        return { id, content: 'Skill Seekers servers are not running. Open the Skill Seekers panel and click Start.', isError: true }
+      const configs = await (bridge as any).skillseekers.listConfigs() as Array<{ name: string; description: string }>
+      const filter  = (args['filter'] as string | undefined)?.toLowerCase()
+      const filtered = filter ? configs.filter((c) => c.name.toLowerCase().includes(filter) || (c.description || '').toLowerCase().includes(filter)) : configs
+      if (!filtered.length) return { id, content: 'No config presets found.', isError: false }
+      return { id, content: filtered.map((c) => `• ${c.name}: ${c.description || ''}`).join('\n'), isError: false }
+    }
+
+    case 'skillseekers_run_workflow': {
+      if (!useSkillSeekersStore.getState().running)
+        return { id, content: 'Skill Seekers servers are not running. Open the Skill Seekers panel and click Start.', isError: true }
+      const wfResult = await (bridge as any).skillseekers.create({
+        source:     args['workflow_name'] as string,
+        target:     args['target'] as string,
+        configName: args['workflow_name'] as string,
+      })
+      if (!wfResult.ok) return { id, content: `Workflow error: ${wfResult.error}`, isError: true }
+      return { id, content: wfResult.outputPath ? `Workflow output at: ${wfResult.outputPath}` : 'Workflow complete.', isError: false }
     }
 
       default: {

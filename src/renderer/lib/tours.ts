@@ -205,6 +205,13 @@ const FEATURE_STEPS: Record<string, Array<{ title: string; text: string; selecto
     { selector: '[data-tour="skills-list"]',     title: 'Your Skills',        text: 'Installed skills appear here. Each has a name, description, and category. Click to preview the full prompt.' },
     { selector: '[data-tour="skills-assign"]',   title: 'Assign to Agent',    text: 'Pin a skill to a specific agent. When that agent chats, the skill text is prepended to its system prompt automatically.' },
   ],
+
+  skillseekers: [
+    { selector: '[data-tour="skillseekers-header"]', title: 'Skill Seekers',     text: 'Universal AI data preprocessing layer. Ingest 19 source types (docs, GitHub, PDFs, videos, Jupyter, Notion…) and export to 18+ AI platforms.' },
+    { selector: '[data-tour="skillseekers-start"]',  title: 'Start the Servers', text: 'Starts the MCP tool server (port 8767) and Config API (port 8768). Once running, agents gain 4 new tools: skillseekers_create, skillseekers_package, skillseekers_list_configs, skillseekers_run_workflow.' },
+    { selector: '[data-tour="skillseekers-update"]', title: 'Auto-Updates',      text: 'AgentDesk checks GitHub for new commits on startup. The amber dot on the sidebar button means updates are available — click Update Now to pull and reinstall without leaving the app.' },
+    { selector: '[data-tour="skillseekers-logs"]',   title: 'Logs',              text: 'Monitor live server output, ingestion progress, and update logs here. ERROR lines appear in red, warnings in amber.' },
+  ],
 }
 
 export function startFeatureTour(feature: keyof typeof FEATURE_STEPS) {

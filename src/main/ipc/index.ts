@@ -30,6 +30,7 @@ import { registerObsidianClawIpc } from './obsidianclaw.ipc'
 import { registerStableDiffusionIpc } from './stablediffusion.ipc'
 import { registerOpenCodeIpc } from './opencode.ipc'
 import { registerOpenClaudeIpc } from './openclaude.ipc'
+import { registerSkillSeekersIpc } from './skillseekers.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -63,4 +64,5 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerStableDiffusionIpc(win)
   registerOpenCodeIpc(win)
   registerOpenClaudeIpc(win)
+  registerSkillSeekersIpc(win)
 }

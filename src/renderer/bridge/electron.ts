@@ -460,12 +460,18 @@ export const bridge = {
   },
 
   stablediffusion: {
-    status:     () => invoke<{ installed: boolean; condaAvailable: boolean; checkpointPath: string | null }>('stablediffusion:status'),
-    install:    () => invoke<{ ok: boolean; error?: string }>('stablediffusion:install'),
-    generate:   (p: { prompt: string; width?: number; height?: number; steps?: number; seed?: number; scale?: number; checkpointPath: string; outDir: string }) =>
-                  invoke<{ imagePaths: string[]; error?: string }>('stablediffusion:generate', p),
-    getConfig:  () => invoke<{ checkpointPath: string | null }>('stablediffusion:getConfig'),
-    saveConfig: (cfg: { checkpointPath: string }) => invoke<void>('stablediffusion:saveConfig', cfg),
+    status:         () => invoke<{ installed: boolean; condaAvailable: boolean; checkpointPath: string | null }>('stablediffusion:status'),
+    install:        () => invoke<{ ok: boolean; error?: string }>('stablediffusion:install'),
+    generate:       (p: { prompt: string; width?: number; height?: number; steps?: number; seed?: number; scale?: number; checkpointPath: string; outDir: string }) =>
+                      invoke<{ imagePaths: string[]; error?: string }>('stablediffusion:generate', p),
+    getConfig:      () => invoke<{ checkpointPath: string | null }>('stablediffusion:getConfig'),
+    saveConfig:     (cfg: { checkpointPath: string }) => invoke<void>('stablediffusion:saveConfig', cfg),
+    getCatalog:     () => invoke<import('../../../main/services/stablediffusion.service').SDModelEntry[]>('stablediffusion:catalog'),
+    listModels:     () => invoke<import('../../../main/services/stablediffusion.service').DownloadedModel[]>('stablediffusion:listModels'),
+    downloadModel:  (modelId: string) => invoke<{ ok: boolean; path?: string; error?: string }>('stablediffusion:downloadModel', modelId),
+    cancelDownload: (modelId: string) => invoke<void>('stablediffusion:cancelDownload', modelId),
+    deleteModel:    (filename: string) => invoke<void>('stablediffusion:deleteModel', filename),
+    getModelsDir:   () => invoke<string>('stablediffusion:getModelsDir'),
   },
   opencode: {
     status:  () => invoke<{ installed: boolean; running: boolean; port: number }>('opencode:status'),
@@ -479,6 +485,19 @@ export const bridge = {
     start:   () => invoke<{ ok: boolean }>('openclaude:start'),
     stop:    () => invoke<{ ok: boolean }>('openclaude:stop'),
     ask:     (prompt: string, workDir: string) => invoke<{ ok: boolean; result?: string; error?: string }>('openclaude:ask', { prompt, workDir }),
+  },
+
+  skillseekers: {
+    status:          () => invoke<{ installed: boolean; running: boolean; mcpPort: number; configPort: number; version: string | null; updateAvailable: boolean; commitsBehind: number }>(IPC.SKILLSEEKERS_STATUS),
+    install:         () => invoke<{ ok: boolean; error?: string }>(IPC.SKILLSEEKERS_INSTALL),
+    start:           () => invoke<{ ok: boolean }>(IPC.SKILLSEEKERS_START),
+    stop:            () => invoke<{ ok: boolean }>(IPC.SKILLSEEKERS_STOP),
+    checkForUpdates: () => invoke<{ commitsBehind: number }>(IPC.SKILLSEEKERS_CHECK_UPDATES),
+    update:          () => invoke<{ ok: boolean; error?: string }>(IPC.SKILLSEEKERS_UPDATE),
+    create:          (p: { source: string; target: string; outputDir?: string; sourceType?: string; configName?: string }) =>
+                       invoke<{ ok: boolean; outputPath?: string; error?: string }>(IPC.SKILLSEEKERS_CREATE, p),
+    listConfigs:     () => invoke<Array<{ name: string; description: string; category?: string; tags?: string[]; type?: string }>>(IPC.SKILLSEEKERS_LIST_CONFIGS),
+    getConfig:       (name: string) => invoke<{ name: string; description: string } | null>(IPC.SKILLSEEKERS_GET_CONFIG, name),
   },
 
   n8n: {
@@ -541,8 +560,14 @@ export const bridge = {
       window.electron.on(IPC.FILE_CHANGED, listener as (...args: unknown[]) => void),
     indexUpdated: (listener: (payload: { workspacePath: string }) => void) =>
       window.electron.on(IPC.INDEX_UPDATED, listener as (...args: unknown[]) => void),
-    sdLog:          (listener: (msg: string) => void) => window.electron.on('stablediffusion:log', listener as (...args: unknown[]) => void),
+    sdLog:              (listener: (msg: string) => void) => window.electron.on('stablediffusion:log', listener as (...args: unknown[]) => void),
+    sdDownloadProgress: (listener: (p: { modelId: string; pct: number; downloaded: number; total: number }) => void) =>
+      window.electron.on('stablediffusion:downloadProgress', listener as (...args: unknown[]) => void),
     opencodeLog:    (listener: (msg: string) => void) => window.electron.on('opencode:log', listener as (...args: unknown[]) => void),
     openclaudeLog:  (listener: (msg: string) => void) => window.electron.on('openclaude:log', listener as (...args: unknown[]) => void),
+    skillseekersLog:            (listener: (msg: string) => void) =>
+      window.electron.on(IPC.SKILLSEEKERS_LOG, listener as (...args: unknown[]) => void),
+    skillseekersUpdateProgress: (listener: (msg: string) => void) =>
+      window.electron.on(IPC.SKILLSEEKERS_UPDATE_PROGRESS, listener as (...args: unknown[]) => void),
   },
 }

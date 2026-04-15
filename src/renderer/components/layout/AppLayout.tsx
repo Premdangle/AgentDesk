@@ -15,6 +15,7 @@ import { FirecrawlPanel } from '../firecrawl/FirecrawlPanel'
 import { StableDiffusionPanel } from '../stablediffusion/StableDiffusionPanel'
 import { OpenCodePanel } from '../opencode/OpenCodePanel'
 import { OpenClaudePanel } from '../openclaude/OpenClaudePanel'
+import { SkillSeekersPanel } from '../skillseekers/SkillSeekersPanel'
 import { useFileWatcher } from '../../hooks/useFileWatcher'
 import { useTour } from '../../hooks/useTour'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
@@ -35,6 +36,7 @@ const PANEL_COMPONENTS: Record<string, React.FC> = {
   stablediffusion: StableDiffusionPanel,
   opencode: OpenCodePanel,
   openclaude: OpenClaudePanel,
+  skillseekers: SkillSeekersPanel,
 }
 
 export function AppLayout() {
@@ -60,7 +62,7 @@ export function AppLayout() {
   }, [workspace?.path])
 
   const PanelComponent = activePanel ? PANEL_COMPONENTS[activePanel] : null
-  const isFullScreenPanel = activePanel === 'data' || activePanel === 'openclaw' || activePanel === 'airllm' || activePanel === 'langchain' || activePanel === 'obsidianclaw' || activePanel === 'stablediffusion' || activePanel === 'opencode' || activePanel === 'openclaude'
+  const isFullScreenPanel = activePanel === 'data' || activePanel === 'openclaw' || activePanel === 'airllm' || activePanel === 'langchain' || activePanel === 'obsidianclaw' || activePanel === 'stablediffusion' || activePanel === 'opencode' || activePanel === 'openclaude' || activePanel === 'skillseekers'
 
   return (
     <div className="flex flex-col h-screen bg-[var(--color-background)]">

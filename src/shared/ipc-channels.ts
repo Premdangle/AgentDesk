@@ -275,10 +275,15 @@ export const IPC = {
   OBSIDIANCLAW_LOG:         'obsidianclaw:log',
 
   // Stable Diffusion
-  SD_STATUS:     'stablediffusion:status',
-  SD_INSTALL:    'stablediffusion:install',
-  SD_GENERATE:   'stablediffusion:generate',
-  SD_LOG:        'stablediffusion:log',
+  SD_STATUS:            'stablediffusion:status',
+  SD_INSTALL:           'stablediffusion:install',
+  SD_GENERATE:          'stablediffusion:generate',
+  SD_LOG:               'stablediffusion:log',
+  SD_CATALOG:           'stablediffusion:catalog',
+  SD_LIST_MODELS:       'stablediffusion:listModels',
+  SD_DOWNLOAD_MODEL:    'stablediffusion:downloadModel',
+  SD_DOWNLOAD_PROGRESS: 'stablediffusion:downloadProgress',
+  SD_CANCEL_DOWNLOAD:   'stablediffusion:cancelDownload',
 
   // OpenCode
   OPENCODE_STATUS:  'opencode:status',
@@ -294,6 +299,19 @@ export const IPC = {
   OPENCLAUDE_STOP:    'openclaude:stop',
   OPENCLAUDE_ASK:     'openclaude:ask',
   OPENCLAUDE_LOG:     'openclaude:log',
+
+  // Skill Seekers
+  SKILLSEEKERS_STATUS:          'skillseekers:status',
+  SKILLSEEKERS_INSTALL:         'skillseekers:install',
+  SKILLSEEKERS_START:           'skillseekers:start',
+  SKILLSEEKERS_STOP:            'skillseekers:stop',
+  SKILLSEEKERS_LOG:             'skillseekers:log',
+  SKILLSEEKERS_UPDATE_PROGRESS: 'skillseekers:updateProgress',
+  SKILLSEEKERS_CHECK_UPDATES:   'skillseekers:checkUpdates',
+  SKILLSEEKERS_UPDATE:          'skillseekers:update',
+  SKILLSEEKERS_CREATE:          'skillseekers:create',
+  SKILLSEEKERS_LIST_CONFIGS:    'skillseekers:listConfigs',
+  SKILLSEEKERS_GET_CONFIG:      'skillseekers:getConfig',
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]

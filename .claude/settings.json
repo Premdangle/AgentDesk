@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls -1 /Users/premdangle/Desktop/Skill_Seekers/src/skill_seekers/cli/adaptors/*.py)",
+      "Bash(xargs -I {} basename {} .py)"
+    ]
+  }
+}

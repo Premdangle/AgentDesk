@@ -97,8 +97,9 @@ import { useDesignSystemsStore } from '../../stores/designSystemsStore'
 import { useN8nStore } from '../../stores/n8nStore'
 import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
+import { useSkillSeekersStore } from '../../stores/skillSeekersStore'
 
-export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'data' | 'openclaw' | 'airllm' | 'langchain' | 'obsidianclaw' | 'firecrawl' | 'stablediffusion' | 'opencode' | 'openclaude' | null
+export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'data' | 'openclaw' | 'airllm' | 'langchain' | 'obsidianclaw' | 'firecrawl' | 'stablediffusion' | 'opencode' | 'openclaude' | 'skillseekers' | null
 
 interface Props {
   activePanel?: SidebarPanel
@@ -127,11 +128,12 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   const [showDesignSelector, setShowDesignSelector] = useState(false)
   const activeDesignName = designSystems.find((s) => s.id === activeSystemId)?.name
   const { isReady: n8nReady, isStarting: n8nStarting, config: n8nConfig, loadStatus: loadN8nStatus, start: startN8n, stop: stopN8n } = useN8nStore()
+  const { updateAvailable: ssUpdateAvailable } = useSkillSeekersStore()
 
   useEffect(() => { loadN8nStatus() }, [loadN8nStatus])
 
   // Auto-expand Servers section when a server panel is active
-  const SERVER_PANELS = ['openclaw', 'airllm', 'langchain', 'obsidianclaw', 'firecrawl', 'stablediffusion', 'opencode', 'openclaude']
+  const SERVER_PANELS = ['openclaw', 'airllm', 'langchain', 'obsidianclaw', 'firecrawl', 'stablediffusion', 'opencode', 'openclaude', 'skillseekers']
   useEffect(() => {
     if (SERVER_PANELS.includes(activePanel ?? '')) setServersOpen(true)
   }, [activePanel])
@@ -549,6 +551,10 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
               </Button>
               <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'openclaude' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('openclaude')}>
                 <Bot className="w-3.5 h-3.5" /> OpenClaude
+              </Button>
+              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'skillseekers' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('skillseekers')}>
+                <BookOpen className="w-3.5 h-3.5" /> Skill Seekers
+                {ssUpdateAvailable && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 ml-auto shrink-0" />}
               </Button>
             </div>
           )}
