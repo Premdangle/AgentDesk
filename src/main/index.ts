@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, shell, ipcMain } from 'electron'
 import { join } from 'path'
 import { registerAllIpc } from './ipc/index'
 import { stopWatcher } from './services/watcher.service'
@@ -31,6 +31,8 @@ function createWindow(): void {
   })
 
   registerAllIpc(mainWindow)
+
+  ipcMain.handle('shell:openExternal', (_e, url: string) => shell.openExternal(url))
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
