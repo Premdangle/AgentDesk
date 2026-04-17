@@ -14,9 +14,11 @@ import { usePermissionStore } from '../stores/permissionStore'
 import { useFileStore } from '../stores/fileStore'
 import { bridge } from '../bridge/electron'
 import { getAdapter } from '../providers/registry'
-import { callWithTools, callWithToolsStreaming, compressConvo } from '../services/toolCaller'
+import { callWithToolsStreaming, compressConvo } from '../services/toolCaller'
 import { executeTool, needsPermission } from '../services/agentTools'
 import { applyBudget } from '../services/contextBudget'
+import { openCodeClient } from '../services/openCodeClient'
+import { useOpenCodeStore } from '../stores/openCodeStore'
 import type { ToolCallMessage } from '../services/toolCaller'
 import type { ProviderId } from '../types/provider'
 import type { AgentMessage, AgentConfig, ToolCallRecord } from '../types/agent'
@@ -99,7 +101,7 @@ function cavemanCompressText(text: string): string {
     })
     for (const [re, rep] of FILLER_REPLACEMENTS) s = s.replace(re, rep)
     // Clean up double spaces left after removals
-    s = s.replace(/ {2,}/g, ' ').replace(/^ +/gm, (m, offset) => m.trimStart() ? m : '')
+    s = s.replace(/ {2,}/g, ' ').replace(/^ +/gm, (m) => m.trimStart() ? m : '')
     // Restore inline code and URLs
     s = s.replace(/\x00P(\d+)\x00/g, (_, i) => protected_[parseInt(i)])
     return s
@@ -282,12 +284,6 @@ function buildDesignSystemBlock(
   return `\n\n<design_system name="${brandName}">${codeInstruction}\n${content}\n</design_system>`
 }
 
-/** Extract file path mentions from a user message (e.g. src/auth/login.ts) */
-function extractFilePaths(text: string): string[] {
-  const matches = text.match(/(?:^|\s)([\w./\-]+\.(?:ts|tsx|js|jsx|py|go|rs|java|cs|rb|kt|swift|php|c|cpp|h))/g)
-  if (!matches) return []
-  return [...new Set(matches.map((m) => m.trim()))]
-}
 
 async function resolveInstructions(workspacePath: string): Promise<string> {
   try {
@@ -306,6 +302,17 @@ async function resolveContext(workspacePath: string, agentName: string, query = 
     const allCtx = [...globalCtx, ...agentCtx]
     if (allCtx.length === 0) return ''
 
+    const { tokenSaverEnabled, tokenSaverLevel } = useModeStore.getState()
+    const compress = (text: string) => {
+      if (!tokenSaverEnabled) return text
+      let s = cavemanCompressText(text)
+      if (tokenSaverLevel === 'ultra') {
+        // Collapse 3+ blank lines to 1, strip leading whitespace on lines
+        s = s.replace(/\n{3,}/g, '\n\n').replace(/^[ \t]+/gm, '')
+      }
+      return s
+    }
+
     // If RAG backend is ready and we have a query, use it to select only relevant chunks
     const ragStore = useRagStore.getState()
     if (query && ragStore.isReady && ragClient.isConnected) {
@@ -316,16 +323,14 @@ async function resolveContext(workspacePath: string, agentName: string, query = 
       }))
       const selected = await ragClient.optimizeContext(query, workspacePath, agentName, chunks, 4000)
       if (selected.length > 0) {
-        // Sort by score desc, build context block with only relevant files
         return '\n\n<context_data>\n' +
-          selected.map((s) => `<context_file name="${s.source.replace('context:', '')}" relevance="${s.score.toFixed(2)}">\n${cavemanCompressText(s.text)}\n</context_file>`).join('\n\n') +
+          selected.map((s) => `<context_file name="${s.source.replace('context:', '')}" relevance="${s.score.toFixed(2)}">\n${compress(s.text)}\n</context_file>`).join('\n\n') +
           '\n</context_data>'
       }
     }
 
-    // Fallback: inject all context files as before (caveman-compressed to save tokens)
     return '\n\n<context_data>\n' +
-      allCtx.map((f) => `<context_file name="${f.name}">\n${cavemanCompressText(f.content)}\n</context_file>`).join('\n\n') +
+      allCtx.map((f) => `<context_file name="${f.name}">\n${compress(f.content)}\n</context_file>`).join('\n\n') +
       '\n</context_data>'
   } catch { return '' }
 }
@@ -400,7 +405,7 @@ async function runStreamingChat(
 ) {
   const adapter = getAdapter(providerId)
   const rawHistory = useChatStore.getState().messages
-    .filter((m) => !m.isStreaming && m.id !== assistantId)
+    .filter((m) => !m.isStreaming && m.id !== assistantId && m.content.trim() !== '')
     .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
 
   if (rawHistory.length > 0 && rawHistory[rawHistory.length - 1].role === 'user') {
@@ -500,7 +505,7 @@ CRITICAL TOOL RULES:
 
   // Use budget allocator to trim history
   const rawHistory = useChatStore.getState().messages
-    .filter((m) => !m.isStreaming && m.id !== assistantId)
+    .filter((m) => !m.isStreaming && m.id !== assistantId && m.content.trim() !== '')
     .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
 
   const budgeted = applyBudget({
@@ -749,6 +754,7 @@ export function useStreamingChat() {
     const obsidianBlock = (ocConfig?.enabled && ocConfig.vaultPath && ocSkill)
       ? `\n\n<obsidian_skill vault="${ocConfig.vaultPath}">\n${ocSkill}\n</obsidian_skill>`
       : ''
+
     const fullContent = content + instructionsText + contextText + pinned.text + rag.text + designBlock + obsidianBlock
 
     addUserMessage(workspacePath, agentName, content, pinned.attachments?.length ? pinned.attachments : undefined)
@@ -800,12 +806,34 @@ export function useStreamingChat() {
     const isPlanExecution = planMode && /^(next|go|continue|execute|yes|skip|stop)\b/i.test(content.trim())
 
     try {
-      if (useTools || isPlanExecution || localAgentMode) {
+      // ── OpenCode routing ─────────────────────────────────────────────────
+      // When OpenCode is installed and running, delegate all requests to it.
+      // OpenCode handles its own AI provider calls, tool execution, and streaming.
+      const { mode: currentMode } = useModeStore.getState()
+      const { running: ocRunning, port: ocPort } = useOpenCodeStore.getState()
+      if (currentMode === 'opencode') {
+        if (!ocRunning) throw new Error('OpenCode is not running. Start it from Servers → OpenCode first.')
+        openCodeClient.setPort(ocPort)
+
+        // Collect existing chat history (exclude the placeholder we just added and any streaming msgs)
+        const history = useChatStore.getState().messages
+          .filter((m) => !m.isStreaming && m.id !== assistantId && m.content.trim() !== '')
+          .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+
+        let accumulated = ''
+        for await (const chunk of openCodeClient.sendMessage(workspacePath, fullContent, history, abortController.signal)) {
+          accumulated += chunk
+          updateMessage(assistantId, { content: accumulated })
+        }
+        updateMessage(assistantId, { content: accumulated, isStreaming: false })
+      } else if (useTools || isPlanExecution || localAgentMode) {
         // Agent mode OR plan execution: use tool calling
         const isProjectMode = localAgentMode && !!useLocalAgentStore.getState().projectName
         await runAgentLoop(workspacePath, providerId, apiKey ?? '', agentConfig, content, assistantId, updateMessage, agentName, memoryContext + claudeMemContext, contextText, pinned.text, rag.text, isProjectMode, abortController)
       } else {
-        await runStreamingChat(providerId, apiKey ?? '', agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext + claudeMemContext, contextText, pinned.text, rag.text, reasonMode, images)
+        // contextText / pinned.text / rag.text are already embedded in fullContent —
+        // pass '' to avoid injecting them a second time via the system prompt
+        await runStreamingChat(providerId, apiKey ?? '', agentConfig, fullContent, assistantId, abortController, rag.results, updateMessage, memoryContext + claudeMemContext, '', '', '', reasonMode, images)
       }
       await persistAssistantMessage(workspacePath, agentName, assistantId)
 

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { bridge } from '../bridge/electron'
+import { openCodeClient } from '../services/openCodeClient'
 
 interface OpenCodeState {
   installed: boolean
@@ -40,13 +41,24 @@ export const useOpenCodeStore = create<OpenCodeState>((set, get) => ({
   },
 
   start: async () => {
+    set({ logs: [] })
+    const unsub = (bridge.on as any).opencodeLog?.((msg: string) => set((s) => ({ logs: [...s.logs, msg] })))
     await bridge.opencode.start()
-    await new Promise((r) => setTimeout(r, 3000))
-    await get().loadStatus()
+    // Poll until running or 15s elapsed
+    const deadline = Date.now() + 15_000
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 800))
+      await get().loadStatus()
+      if (get().running) break
+    }
+    if (typeof unsub === 'function') unsub()
+    // Update the singleton client port once running
+    if (get().running) openCodeClient.setPort(get().port)
   },
 
   stop: async () => {
     await bridge.opencode.stop()
+    openCodeClient.disconnectSSE()
     set({ running: false })
   },
 }))

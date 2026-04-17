@@ -2,8 +2,10 @@ import { useState, useRef, useCallback, useEffect, type KeyboardEvent } from 're
 import {
   Send, Square, X, Database, ClipboardList, Wrench, Brain,
   Search, Trash2, FileText, Pin, FolderOpen, Terminal, Bot, Zap, BookOpen, RefreshCw, Plus, Paperclip, Palette,
-  ImageIcon, Code2, ChevronUp, Loader2, Play, Cpu, Download,
+  ImageIcon, Code2, ChevronUp, Loader2, Play, Cpu, Download, Upload,
 } from 'lucide-react'
+import { useAgentStore } from '../../stores/agentStore'
+import { toast } from 'sonner'
 import { cn } from '../../lib/utils'
 import { useChatStore } from '../../stores/chatStore'
 import { useFileStore } from '../../stores/fileStore'
@@ -64,7 +66,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
 
 // ── Component ───────────────────────────────────────────────────────────────
 
-export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
+export function ChatInput({ mode = 'chat', onContextUploaded }: { mode?: ChatMode; onContextUploaded?: () => void }) {
   const [value, setValue] = useState('')
   const [showCommands, setShowCommands] = useState(false)
   const [selectedIdx, setSelectedIdx] = useState(0)
@@ -78,6 +80,11 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
   const commandListRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [attachedFiles, setAttachedFiles] = useState<{ name: string; content: string; isImage?: boolean; mimeType?: string }[]>([])
+  const [isDragOver, setIsDragOver] = useState(false)
+  const [uploadedContextFiles, setUploadedContextFiles] = useState<{ name: string; chars: number }[]>([])
+  const [processingFiles, setProcessingFiles] = useState<{ name: string; step: 'reading' | 'extracting' | 'indexing' | 'done' | 'error'; detail?: string }[]>([])
+  const [overridePrompt, setOverridePrompt] = useState<{ file: File; ext: string } | null>(null)
+  const overrideResolve = useRef<((ok: boolean) => void) | null>(null)
   const { isStreaming, stopStreaming } = useChatStore()
   const { pinnedFiles, unpinFile } = useFileStore()
   const { config: vdbConfig } = useVectorDbStore()
@@ -85,6 +92,7 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
   const { openProjectWizard } = useLocalAgentStore()
   const { sendMessage } = useStreamingChat()
   const { workspace } = useWorkspaceStore()
+  const { activeAgent } = useAgentStore()
 
   // Connected tools state
   const sd = useStableDiffusionStore()
@@ -310,13 +318,18 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() }
   }
 
-  function handleFileAttach(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? [])
-    files.forEach((file) => {
-      const name = file.name.toLowerCase()
-      const ext = name.split('.').pop() ?? ''
+  async function processFiles(fileList: File[]) {
+    for (const file of fileList) {
+      const nameLower = file.name.toLowerCase()
+      const ext = nameLower.split('.').pop() ?? ''
 
-      // ── Images → vision API (always client-side, no backend needed) ───
+      // ── 200 MB hard limit ─────────────────────────────────────────────
+      if (file.size > 200 * 1024 * 1024) {
+        toast.error(`${file.name} is too large (${(file.size / 1024 / 1024).toFixed(0)} MB). Max 200 MB.`)
+        return
+      }
+
+      // ── Images → vision API attachment (sent with next message) ──────
       if (/^(png|jpg|jpeg|gif|webp)$/.test(ext)) {
         const reader = new FileReader()
         reader.onload = () => {
@@ -329,53 +342,120 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
         return
       }
 
-      // ── All other files → try backend for rich context, fallback client ─
-      if (ragClient.isConnected) {
-        ragClient.buildFileContext(file).then((ctx) => {
-          if (ctx) {
-            setAttachedFiles((prev) => [...prev, { name: file.name, content: ctx.context_block }])
-          } else {
-            attachFileFallback(file, ext)
-          }
-        }).catch(() => attachFileFallback(file, ext))
-      } else {
-        attachFileFallback(file, ext)
+      // ── Check for duplicate ───────────────────────────────────────────
+      const alreadyUploaded = uploadedContextFiles.some((f) => f.name === file.name)
+      const alreadyInContext = workspace && activeAgent
+        ? await bridge.context.list(workspace.path, activeAgent.name)
+            .then((files) => files.some((f) => f.name === `upload-${file.name.replace(/\.[^.]+$/, '')}.md`))
+            .catch(() => false)
+        : false
+
+      if (alreadyUploaded || alreadyInContext) {
+        const confirmed = await new Promise<boolean>((resolve) => {
+          overrideResolve.current = resolve
+          setOverridePrompt({ file, ext })
+        })
+        if (!confirmed) return
       }
-    })
+
+      // ── All other files → extract text → save to agent context folder ─
+      const isBinary = /^(pdf|docx|xlsx|xlsm|xltx|pptx|pptm|epub)$/.test(ext)
+
+      const setStep = (step: 'reading' | 'extracting' | 'indexing' | 'done' | 'error', detail?: string) => {
+        setProcessingFiles((prev) => {
+          const existing = prev.find((f) => f.name === file.name)
+          if (existing) return prev.map((f) => f.name === file.name ? { ...f, step, detail } : f)
+          return [...prev, { name: file.name, step, detail }]
+        })
+      }
+
+      const finishProcessing = (chars: number) => {
+        setProcessingFiles((prev) => prev.filter((f) => f.name !== file.name))
+        setUploadedContextFiles((prev) => {
+          const filtered = prev.filter((f) => f.name !== file.name)
+          return [...filtered, { name: file.name, chars }]
+        })
+      }
+
+      const extractAndSave = async (extractedText: string, originalBuffer?: ArrayBuffer) => {
+        if (!workspace || !activeAgent) return
+        setStep('indexing', 'Saving to context folder…')
+        await bridge.context.uploadFile(workspace.path, activeAgent.name, file.name, extractedText, originalBuffer)
+        onContextUploaded?.()
+        const stem = file.name.replace(/\.[^.]+$/, '')
+        const mdRelPath = `.agentdesk/agents/${activeAgent.name}-context/upload-${stem}.md`
+        setStep('indexing', 'Indexing into knowledge base…')
+        ragClient.notifyFileChanged(workspace.path, mdRelPath, 'add').catch(() => {})
+        finishProcessing(extractedText.length)
+      }
+
+      setStep('reading', `Reading ${(file.size / 1024).toFixed(0)} KB…`)
+
+      if (isBinary) {
+        const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result as ArrayBuffer)
+          reader.onerror = reject
+          reader.readAsArrayBuffer(file)
+        })
+        setStep('extracting', 'Extracting text…')
+
+        if (ext === 'pdf') {
+          try {
+            const result = await bridge.pdf.extractBuffer(buffer)
+            await extractAndSave(`[PDF — ${result.numPages} pages]\n\n${result.text}`, buffer)
+          } catch {
+            await extractAndSave('[PDF — could not extract text]', buffer)
+          }
+          continue
+        }
+
+        // Extract via venv (always available, no RAG needed)
+        try {
+          const text = await bridge.pdf.extractOffice(buffer, ext)
+          await extractAndSave(text, buffer)
+          continue
+        } catch { /* fall through to RAG */ }
+
+        // RAG backend as secondary fallback
+        if (ragClient.isConnected) {
+          try {
+            const ctx = await ragClient.buildFileContext(file)
+            if (ctx) { await extractAndSave(ctx.context_block, buffer); continue }
+          } catch { /* fall through */ }
+        }
+        await extractAndSave(`[${ext.toUpperCase()} file: ${file.name}]\n[Could not extract text — ensure the AI environment is set up]`, buffer)
+      } else {
+        const text = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result as string)
+          reader.onerror = reject
+          reader.readAsText(file)
+        })
+        setStep('extracting', 'Processing text…')
+        await extractAndSave(text)
+      }
+    }
+  }
+
+  function handleFileAttach(e: React.ChangeEvent<HTMLInputElement>) {
+    processFiles(Array.from(e.target.files ?? []))
     e.target.value = ''
   }
 
-  function attachFileFallback(file: File, ext: string) {
-    // ── PDF → text extraction via IPC ────────────────────────────────────
-    if (ext === 'pdf') {
-      const reader = new FileReader()
-      reader.onload = async () => {
-        try {
-          const { bridge } = await import('../../bridge/electron')
-          const result = await bridge.pdf.extractBuffer(reader.result as ArrayBuffer)
-          setAttachedFiles((prev) => [...prev, { name: file.name, content: `[PDF — ${result.numPages} pages]\n\n${result.text}` }])
-        } catch {
-          setAttachedFiles((prev) => [...prev, { name: file.name, content: '[PDF — could not extract text]' }])
-        }
-      }
-      reader.readAsArrayBuffer(file)
-      return
-    }
+  function handleDragOver(e: React.DragEvent) {
+    e.preventDefault()
+    setIsDragOver(true)
+  }
 
-    // ── Plain text / code files ───────────────────────────────────────
-    const isText = /^(txt|md|mdx|csv|json|jsonl|yaml|yml|toml|xml|html|htm|css|scss|sass|less|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|cpp|cc|h|hpp|cs|php|sh|bash|zsh|fish|env|log|sql|graphql|gql|prisma|tf|tfvars|dockerfile|makefile|gitignore|lock|ini|conf|config|r|m|lua|dart|ex|exs|erl|clj|hs|ml|fs|fsx|vue|svelte|astro)$/.test(ext)
-    if (isText || file.type.startsWith('text/')) {
-      const reader = new FileReader()
-      reader.onload = () => setAttachedFiles((prev) => [...prev, { name: file.name, content: reader.result as string }])
-      reader.readAsText(file)
-      return
-    }
+  function handleDragLeave(e: React.DragEvent) {
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsDragOver(false)
+  }
 
-    // ── Everything else → note file name + size ───────────────────────
-    setAttachedFiles((prev) => [...prev, {
-      name: file.name,
-      content: `[Binary file: ${file.name} (${(file.size / 1024).toFixed(1)} KB, type: ${file.type || 'unknown'})]`,
-    }])
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault()
+    setIsDragOver(false)
+    processFiles(Array.from(e.dataTransfer.files))
   }
 
   function handleInput() {
@@ -386,7 +466,20 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
   }
 
   return (
-    <div className="border-t border-[var(--color-border)] p-3 relative">
+    <div
+      className={cn('border-t border-[var(--color-border)] p-3 relative transition-colors', isDragOver && 'bg-emerald-500/5')}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {isDragOver && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center rounded-b-xl border-2 border-dashed border-emerald-500/50 bg-emerald-500/5 pointer-events-none">
+          <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400 font-medium">
+            <Upload className="w-4 h-4" />
+            Drop to add to chat context
+          </div>
+        </div>
+      )}
       {/* Slash command dropdown */}
       {showCommands && filteredCommands.length > 0 && (
         <div className="absolute bottom-full left-3 right-3 mb-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] shadow-lg overflow-hidden z-50 max-h-[300px] overflow-y-auto" ref={commandListRef}>
@@ -428,14 +521,109 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
         accept="*/*"
       />
 
-      {/* Pinned file chips + attached file chips */}
-      {(pinnedFiles.length > 0 || attachedFiles.length > 0) && (
+      {/* ── Duplicate file override prompt ───────────────────────────────── */}
+      {overridePrompt && (
+        <div className="flex items-center gap-3 px-3 py-2.5 mb-2 rounded-xl border border-amber-500/40 bg-amber-500/8 text-xs">
+          <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+          <span className="flex-1 text-[var(--color-foreground)]">
+            <span className="font-medium">{overridePrompt.file.name}</span>
+            <span className="text-[var(--color-muted-foreground)]"> is already in context. Override it?</span>
+          </span>
+          <button
+            onClick={() => { overrideResolve.current?.(true); setOverridePrompt(null) }}
+            className="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-medium hover:bg-amber-600 transition-colors"
+          >
+            Yes
+          </button>
+          <button
+            onClick={() => { overrideResolve.current?.(false); setOverridePrompt(null) }}
+            className="px-2.5 py-1 rounded-lg border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-accent)] transition-colors"
+          >
+            No
+          </button>
+        </div>
+      )}
+
+      {/* ── File processing progress cards ───────────────────────────────── */}
+      {processingFiles.length > 0 && (
+        <div className="flex flex-col gap-1.5 mb-2">
+          {processingFiles.map((pf) => (
+            <div key={pf.name} className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 text-xs">
+              {/* Animated step indicator */}
+              <div className="flex items-center gap-1 shrink-0">
+                {(['reading', 'extracting', 'indexing'] as const).map((s, i) => {
+                  const stepIdx = ['reading', 'extracting', 'indexing'].indexOf(pf.step)
+                  const isDone = i < stepIdx
+                  const isActive = i === stepIdx
+                  return (
+                    <div key={s} className="flex items-center gap-1">
+                      <div className={cn(
+                        'w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold transition-all',
+                        isDone ? 'bg-emerald-500 text-white' :
+                        isActive ? 'bg-emerald-500/20 text-emerald-500 ring-1 ring-emerald-500/50' :
+                        'bg-[var(--color-muted)] text-[var(--color-muted-foreground)]'
+                      )}>
+                        {isDone ? '✓' : i + 1}
+                      </div>
+                      {i < 2 && (
+                        <div className={cn('w-4 h-px', isDone ? 'bg-emerald-500' : 'bg-[var(--color-border)]')} />
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+              {/* File name + current action */}
+              <div className="flex-1 min-w-0">
+                <span className="font-medium text-[var(--color-foreground)] truncate block">{pf.name}</span>
+                {pf.detail && (
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                    <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                    {pf.detail}
+                  </span>
+                )}
+              </div>
+              {/* Step labels */}
+              <div className="flex items-center gap-2 shrink-0 text-[9px] text-[var(--color-muted-foreground)]">
+                {(['reading', 'extracting', 'indexing'] as const).map((s) => (
+                  <span key={s} className={cn(
+                    'capitalize transition-colors',
+                    pf.step === s && 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                  )}>{s}</span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Pinned file chips + session context file chips + image attachment chips */}
+      {(pinnedFiles.length > 0 || uploadedContextFiles.length > 0 || attachedFiles.length > 0) && (
         <div className="flex flex-wrap gap-1 mb-2">
           {pinnedFiles.map((relPath) => (
             <span key={relPath} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--color-accent)] text-xs font-mono">
               <Pin className="w-2.5 h-2.5" />
               {relPath.split('/').pop()}
               <button onClick={() => unpinFile(relPath)} className="hover:text-[var(--color-destructive)]">
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </span>
+          ))}
+          {uploadedContextFiles.map((f) => (
+            <span key={f.name} title={`${(f.chars / 1000).toFixed(1)}k chars · saved to context`} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-xs font-mono border border-emerald-500/30 max-w-[200px]">
+              <FileText className="w-2.5 h-2.5 shrink-0" />
+              <span className="truncate">{f.name}</span>
+              <span className="text-[10px] opacity-60 shrink-0">{f.chars > 1000 ? `${(f.chars / 1000).toFixed(0)}k` : `${f.chars}`}</span>
+              <button
+                onClick={async () => {
+                  if (workspace && activeAgent) {
+                    const mdName = `upload-${f.name.replace(/\.[^.]+$/, '')}.md`
+                    await bridge.context.remove(workspace.path, activeAgent.name, mdName)
+                    setUploadedContextFiles((prev) => prev.filter((x) => x.name !== f.name))
+                    onContextUploaded?.()
+                  }
+                }}
+                className="hover:text-[var(--color-destructive)] shrink-0"
+              >
                 <X className="w-2.5 h-2.5" />
               </button>
             </span>
@@ -734,13 +922,25 @@ export function ChatInput({ mode = 'chat' }: { mode?: ChatMode }) {
       </div>
 
       <div className="flex gap-2 items-end">
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          title="Attach files"
-          className="shrink-0 flex items-center justify-center w-9 h-9 rounded-xl border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-accent)] transition-colors"
-        >
-          <Paperclip className="w-4 h-4" />
-        </button>
+        <div className="relative shrink-0">
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            title="Upload file to chat context (or drag & drop)"
+            className={cn(
+              'flex items-center justify-center w-9 h-9 rounded-xl border transition-colors',
+              uploadedContextFiles.length > 0
+                ? 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20'
+                : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-accent)]'
+            )}
+          >
+            <Paperclip className="w-4 h-4" />
+          </button>
+          {uploadedContextFiles.length > 0 && (
+            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+              {uploadedContextFiles.length}
+            </span>
+          )}
+        </div>
 
         {/* Design system picker */}
         <div className="relative shrink-0">

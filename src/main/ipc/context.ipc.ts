@@ -97,4 +97,17 @@ export function registerContextIpc(win: BrowserWindow): void {
     const dir = agentService.contextDir(workspacePath, agentName)
     shell.openPath(dir)
   })
+
+  ipcMain.handle(IPC.CONTEXT_UPLOAD_FILE, (_e, {
+    workspacePath, agentName, originalName, extractedText, originalBuffer,
+  }: {
+    workspacePath: string
+    agentName: string
+    originalName: string
+    extractedText: string
+    originalBuffer?: ArrayBuffer
+  }) => {
+    const buf = originalBuffer ? Buffer.from(originalBuffer) : undefined
+    return agentService.uploadContextFile(workspacePath, agentName, originalName, extractedText, buf)
+  })
 }

@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { MessageSquare, ClipboardList, Wrench, Brain, Cpu, Info, X, FlaskConical, Bug } from 'lucide-react'
+import { MessageSquare, ClipboardList, Wrench, Brain, Cpu, Info, X, FlaskConical, Bug, Code2, ChevronDown, Check } from 'lucide-react'
+import { useOpenCodeStore } from '../../stores/openCodeStore'
 import { cn } from '../../lib/utils'
 import type { ChatMode } from '../../types/modes'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '../ui/dialog'
+import * as SelectPrimitive from '@radix-ui/react-select'
 
 interface ModeInfo {
   summary: string
@@ -11,11 +13,11 @@ interface ModeInfo {
   tips?: string[]
 }
 
-const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; color: string; activeColor: string; info: ModeInfo }> = [
+const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; color: string; dotColor: string; info: ModeInfo }> = [
   {
     id: 'chat', label: 'Chat', icon: MessageSquare,
-    color: 'text-muted-foreground hover:text-(--color-foreground) hover:bg-(--color-accent)/50',
-    activeColor: 'bg-(--color-accent) text-(--color-foreground)',
+    color: 'text-(--color-foreground)',
+    dotColor: 'bg-(--color-muted-foreground)',
     info: {
       summary: 'Standard streaming conversation. Fast, cheap, no tools. Best for questions, code review, writing, and brainstorming.',
       useCases: [
@@ -34,8 +36,8 @@ const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; co
   },
   {
     id: 'reason', label: 'Reason', icon: Brain,
-    color: 'text-muted-foreground hover:text-cyan-600 hover:bg-cyan-500/10',
-    activeColor: 'text-cyan-600 dark:text-cyan-400 bg-cyan-500/10 border-cyan-500/50',
+    color: 'text-cyan-600 dark:text-cyan-400',
+    dotColor: 'bg-cyan-500',
     info: {
       summary: 'Extended thinking mode. The AI reasons through the problem step-by-step before answering — like showing its work. Best for hard architecture decisions, complex bugs, and tradeoff analysis.',
       useCases: [
@@ -54,8 +56,8 @@ const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; co
   },
   {
     id: 'plan', label: 'Plan', icon: ClipboardList,
-    color: 'text-muted-foreground hover:text-violet-600 hover:bg-violet-500/10',
-    activeColor: 'text-violet-600 dark:text-violet-400 bg-violet-500/10 border-violet-500/50',
+    color: 'text-violet-600 dark:text-violet-400',
+    dotColor: 'bg-violet-500',
     info: {
       summary: 'Generates a step-by-step plan with checkboxes. You review, approve, reject, or skip each step, then execute the approved plan in Agent mode.',
       useCases: [
@@ -74,8 +76,8 @@ const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; co
   },
   {
     id: 'agent', label: 'Agent', icon: Wrench,
-    color: 'text-muted-foreground hover:text-orange-600 hover:bg-orange-500/10',
-    activeColor: 'text-orange-600 dark:text-orange-400 bg-orange-500/10 border-orange-500/50',
+    color: 'text-orange-600 dark:text-orange-400',
+    dotColor: 'bg-orange-500',
     info: {
       summary: 'The AI can read files, write files, run terminal commands, search your codebase, use git, and more — up to 15 tool-call rounds per message. It acts autonomously until the task is done.',
       useCases: [
@@ -94,8 +96,8 @@ const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; co
   },
   {
     id: 'local-agent', label: 'Local', icon: Cpu,
-    color: 'text-muted-foreground hover:text-emerald-600 hover:bg-emerald-500/10',
-    activeColor: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/50',
+    color: 'text-emerald-600 dark:text-emerald-400',
+    dotColor: 'bg-emerald-500',
     info: {
       summary: 'Runs an Ollama model on your Mac with full tool access. Zero data leaves your machine — no API key, no network, no external servers.',
       useCases: [
@@ -114,8 +116,8 @@ const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; co
   },
   {
     id: 'tdd', label: 'TDD', icon: FlaskConical,
-    color: 'text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10',
-    activeColor: 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/50',
+    color: 'text-amber-600 dark:text-amber-400',
+    dotColor: 'bg-amber-500',
     info: {
       summary: 'Enforces Red→Green→Refactor. The agent must write a failing test before any production code. Based on the test-driven-development superskill.',
       useCases: [
@@ -134,8 +136,8 @@ const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; co
   },
   {
     id: 'debug', label: 'Debug', icon: Bug,
-    color: 'text-muted-foreground hover:text-red-600 hover:bg-red-500/10',
-    activeColor: 'text-red-600 dark:text-red-400 bg-red-500/10 border-red-500/50',
+    color: 'text-red-600 dark:text-red-400',
+    dotColor: 'bg-red-500',
     info: {
       summary: 'Systematic root-cause debugging. No fixes without investigation first. Four-phase process: investigate → analyze → hypothesize → implement.',
       useCases: [
@@ -152,6 +154,26 @@ const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; co
       ],
     },
   },
+  {
+    id: 'opencode', label: 'OpenCode', icon: Code2,
+    color: 'text-violet-500 dark:text-violet-400',
+    dotColor: 'bg-violet-500',
+    info: {
+      summary: 'Routes all chat requests through a local OpenCode server. OpenCode is an autonomous coding agent that manages its own AI provider, tool execution, and multi-step reasoning.',
+      useCases: [
+        'Run an autonomous coding agent fully on your machine',
+        'Use OpenCode\'s built-in tools (file read/write, terminal, git) independently',
+        'Combine AgentDesk context with OpenCode\'s agent loop',
+        'Keep all AI calls local without sharing API keys',
+      ],
+      howItWorks: 'When active, every message is sent to the OpenCode HTTP server running on localhost. Existing chat history is passed as context on first use. OpenCode streams text deltas back via SSE. Install and start OpenCode from the Servers panel first.',
+      tips: [
+        'Start OpenCode from Servers → OpenCode before switching to this mode.',
+        'OpenCode uses its own provider/model config — set API keys inside OpenCode.',
+        'Chat history from AgentDesk is replayed on the first message of each session.',
+      ],
+    },
+  },
 ]
 
 interface Props {
@@ -162,33 +184,87 @@ interface Props {
 export function ModeSelector({ mode, onChange }: Props) {
   const [dialogMode, setDialogMode] = useState<ChatMode | null>(null)
   const dialogInfo = MODES.find((m) => m.id === dialogMode)
+  const active = MODES.find((m) => m.id === mode) ?? MODES[0]
+  const ActiveIcon = active.icon
 
   return (
     <>
-      <div data-tour="chat-mode" className="flex items-center rounded-lg border border-(--color-border) overflow-hidden">
-        {MODES.map((m) => {
-          const Icon = m.icon
-          const active = mode === m.id
-          return (
-            <button
-              key={m.id}
-              onClick={() => onChange(m.id)}
-              title={m.info.summary}
+      <div data-tour="chat-mode" className="flex items-center gap-1">
+        {/* Dropdown trigger */}
+        <SelectPrimitive.Root value={mode} onValueChange={(v) => onChange(v as ChatMode)}>
+          <SelectPrimitive.Trigger
+            className={cn(
+              'flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-(--color-border)',
+              'text-xs font-medium transition-all outline-none',
+              'hover:bg-(--color-accent)/50 focus:ring-1 focus:ring-(--color-ring)',
+              'bg-(--color-background)',
+              active.color
+            )}
+          >
+            <ActiveIcon className="w-3 h-3 shrink-0" />
+            <SelectPrimitive.Value>{active.label}</SelectPrimitive.Value>
+            <ChevronDown className="w-3 h-3 ml-0.5 opacity-60" />
+          </SelectPrimitive.Trigger>
+
+          <SelectPrimitive.Portal>
+            <SelectPrimitive.Content
+              position="popper"
+              sideOffset={6}
+              align="start"
               className={cn(
-                'flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-all border-r border-(--color-border)',
-                active ? m.activeColor : m.color
+                'z-50 min-w-55 overflow-hidden rounded-lg border border-(--color-border)',
+                'bg-(--color-popover) text-(--color-popover-foreground) shadow-lg',
+                'data-[state=open]:animate-in data-[state=closed]:animate-out',
+                'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+                'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
               )}
             >
-              <Icon className="w-3 h-3" />
-              {m.label}
-            </button>
-          )
-        })}
-        {/* ⓘ button — opens dialog for current mode */}
+              <SelectPrimitive.Viewport className="p-1">
+                {MODES.map((m) => {
+                  const Icon = m.icon
+                  return (
+                    <SelectPrimitive.Item
+                      key={m.id}
+                      value={m.id}
+                      className={cn(
+                        'relative flex items-start gap-2.5 rounded-md px-2.5 py-2 text-xs outline-none cursor-pointer select-none',
+                        'focus:bg-(--color-accent) focus:text-(--color-accent-foreground)',
+                        'data-disabled:pointer-events-none data-disabled:opacity-50',
+                      )}
+                    >
+                      {/* Active check */}
+                      <span className="absolute right-2.5 top-2.5 flex items-center justify-center">
+                        <SelectPrimitive.ItemIndicator>
+                          <Check className="w-3 h-3 text-(--color-primary)" />
+                        </SelectPrimitive.ItemIndicator>
+                      </span>
+
+                      {/* Color dot + icon */}
+                      <span className={cn('mt-0.5 shrink-0', m.color)}>
+                        <Icon className="w-3.5 h-3.5" />
+                      </span>
+
+                      <div className="flex flex-col gap-0.5 pr-4">
+                        <SelectPrimitive.ItemText>
+                          <span className="font-semibold text-(--color-foreground)">{m.label}</span>
+                        </SelectPrimitive.ItemText>
+                        <span className="text-[10px] text-muted-foreground leading-relaxed line-clamp-2">
+                          {m.info.summary.split('.')[0]}.
+                        </span>
+                      </div>
+                    </SelectPrimitive.Item>
+                  )
+                })}
+              </SelectPrimitive.Viewport>
+            </SelectPrimitive.Content>
+          </SelectPrimitive.Portal>
+        </SelectPrimitive.Root>
+
+        {/* ⓘ button — opens info dialog for current mode */}
         <button
           onClick={() => setDialogMode(mode)}
           title="About this mode"
-          className="flex items-center px-2 py-1 text-xs text-muted-foreground hover:text-(--color-foreground) hover:bg-(--color-accent)/50 transition-all"
+          className="flex items-center px-1.5 py-1 rounded-md text-xs text-muted-foreground hover:text-(--color-foreground) hover:bg-(--color-accent)/50 transition-all"
         >
           <Info className="w-3 h-3" />
         </button>
@@ -200,7 +276,7 @@ export function ModeSelector({ mode, onChange }: Props) {
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-base">
-                {(() => { const Icon = dialogInfo.icon; return <Icon className="w-4 h-4 shrink-0 text-muted-foreground" /> })()}
+                {(() => { const Icon = dialogInfo.icon; return <Icon className={cn('w-4 h-4 shrink-0', dialogInfo.color)} /> })()}
                 {dialogInfo.label} Mode
               </DialogTitle>
             </DialogHeader>
@@ -212,7 +288,7 @@ export function ModeSelector({ mode, onChange }: Props) {
                 <ul className="space-y-1.5">
                   {dialogInfo.info.useCases.map((uc, i) => (
                     <li key={i} className="flex items-start gap-2 text-(--color-foreground)">
-                      <span className="w-1.5 h-1.5 rounded-full bg-(--color-primary) shrink-0 mt-1.5" />
+                      <span className={cn('w-1.5 h-1.5 rounded-full shrink-0 mt-1.5', dialogInfo.dotColor)} />
                       {uc}
                     </li>
                   ))}

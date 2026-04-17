@@ -70,6 +70,8 @@ export const bridge = {
       invoke<PdfResult>(IPC.PDF_EXTRACT, { workspacePath, relPath }),
     extractBuffer: (buffer: ArrayBuffer) =>
       invoke<PdfResult>(IPC.PDF_EXTRACT_BUFFER, { buffer }),
+    extractOffice: (buffer: ArrayBuffer, ext: string) =>
+      invoke<string>(IPC.FILE_EXTRACT_OFFICE, { buffer, ext }),
   },
 
   index: {
@@ -122,6 +124,8 @@ export const bridge = {
       invoke<Array<{ name: string; content: string }>>(IPC.CONTEXT_READ_ALL, { workspacePath, agentName }),
     openFolder: (workspacePath: string, agentName: string) =>
       invoke<void>(IPC.CONTEXT_OPEN_FOLDER, { workspacePath, agentName }),
+    uploadFile: (workspacePath: string, agentName: string, originalName: string, extractedText: string, originalBuffer?: ArrayBuffer) =>
+      invoke<Array<{ name: string; relPath: string; sizeBytes: number; addedAt: number }>>(IPC.CONTEXT_UPLOAD_FILE, { workspacePath, agentName, originalName, extractedText, originalBuffer }),
   },
 
   globalContext: {

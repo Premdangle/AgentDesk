@@ -180,19 +180,25 @@ async function launchProcess(): Promise<number> {
     spawnFailed = true
     child = null
   })
-  child.stderr?.on('data', (data: Buffer) => {
-    console.log(`[rag-backend] ${data.toString().trim()}`)
+  // Capture both stdout and stderr so Python tracebacks are visible in logs
+  child.stdout?.on('data', (data: Buffer) => {
+    const msg = data.toString().trim()
+    if (msg) console.log(`[rag-backend:out] ${msg}`)
   })
-  child.on('exit', (code) => {
+  child.stderr?.on('data', (data: Buffer) => {
+    const msg = data.toString().trim()
+    if (msg) console.log(`[rag-backend] ${msg}`)
+  })
+  child.on('exit', (code, signal) => {
     child = null
     backendPort = null
     baseUrl = null
     if (!isShuttingDown && !spawnFailed && restartCount < MAX_RESTARTS) {
       restartCount++
-      console.log(`[rag-backend] Exited (code ${code}), restarting (${restartCount}/${MAX_RESTARTS})…`)
+      console.log(`[rag-backend] Exited (code ${code ?? signal}), restarting (${restartCount}/${MAX_RESTARTS})…`)
       setTimeout(() => {
         if (!isShuttingDown && workspacePath) launchProcess().catch(() => {})
-      }, 2000)
+      }, 3000)
     }
   })
 
@@ -201,9 +207,19 @@ async function launchProcess(): Promise<number> {
 
   try {
     const port = await pollForPort(portFile, () => spawnFailed)
-    backendPort = port
-    baseUrl = `http://127.0.0.1:${port}`
     try { fs.unlinkSync(portFile) } catch { /* ok */ }
+
+    // Wait for the server to actually be ready (uvicorn bind happens after port file write)
+    const url = `http://127.0.0.1:${port}`
+    const ready = await waitForHealthy(url, 30_000)
+    if (!ready) {
+      console.log('[rag-backend] Timed out waiting for health check — killing process')
+      if (child) { child.kill(); child = null }
+      return -1
+    }
+
+    backendPort = port
+    baseUrl = url
     startHealthCheck()
     console.log(`[rag-backend] Ready at ${baseUrl}`)
     return port
@@ -227,6 +243,25 @@ async function pollForPort(portFile: string, shouldAbort?: () => boolean): Promi
     await new Promise((r) => setTimeout(r, PORT_POLL_INTERVAL))
   }
   throw new Error('RAG backend failed to start within 30 seconds')
+}
+
+/**
+ * Poll /api/v1/health until it returns 200 or the timeout elapses.
+ * This bridges the gap between the port file being written and uvicorn
+ * actually binding to the port.
+ */
+async function waitForHealthy(url: string, timeoutMs: number): Promise<boolean> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    // Bail out early if process died while we were waiting
+    if (!child) return false
+    try {
+      const resp = await fetch(`${url}/api/v1/health`, { signal: AbortSignal.timeout(3000) })
+      if (resp.ok) return true
+    } catch { /* not yet ready */ }
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  return false
 }
 
 function startHealthCheck() {

@@ -20,6 +20,7 @@ import { useModeStore } from '../../stores/modeStore'
 import { PROVIDERS, PROVIDER_MAP } from '../../constants/providers'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useStreamingChat } from '../../hooks/useStreamingChat'
+import { useOpenCodeStore } from '../../stores/openCodeStore'
 import { bridge } from '../../bridge/electron'
 
 interface Props {
@@ -72,6 +73,15 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
   }
 
   async function handleModeChange(newMode: typeof mode) {
+    if (newMode === 'opencode') {
+      const { running } = useOpenCodeStore.getState()
+      if (!running) {
+        toast.error('OpenCode is not running', {
+          description: 'Start OpenCode from Servers → OpenCode first.',
+        })
+        return
+      }
+    }
     if (newMode === 'local-agent') {
       await checkOllama()
       const { permissionGranted: granted, availableAgents: agents, selectedAgent: sel, ollamaReady: ready } = useLocalAgentStore.getState()
@@ -200,7 +210,10 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
       <ProjectProgressPanel />
 
       <MessageList />
-      <ChatInput mode={mode} />
+      <ChatInput
+        mode={mode}
+        onContextUploaded={() => loadContextCounts()}
+      />
 
       {/* New project wizard */}
       <NewProjectWizard

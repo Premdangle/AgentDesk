@@ -242,6 +242,137 @@ def _pdf_context(data: bytes, name: str) -> FileContext:
                       context_block=f"[PDF File: {name}]\n\n{text}", truncated=trunc)
 
 
+def _docx_context(data: bytes, name: str) -> FileContext:
+    try:
+        import docx as python_docx
+        doc = python_docx.Document(io.BytesIO(data))
+        paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
+        # Also extract table cells
+        for table in doc.tables:
+            for row in table.rows:
+                for cell in row.cells:
+                    if cell.text.strip():
+                        paragraphs.append(cell.text.strip())
+        raw = "\n\n".join(paragraphs)
+        text, trunc = _truncate(raw)
+        summary = f"Word document, {len(paragraphs)} paragraphs"
+        return FileContext(name=name, ext="docx", size_bytes=len(data),
+                          content_type="document", summary=summary,
+                          context_block=f"[Word Document: {name}]\n\n{text}", truncated=trunc)
+    except ImportError:
+        return FileContext(name=name, ext="docx", size_bytes=len(data),
+                          content_type="document", summary="Word document",
+                          context_block=f"[Word Document: {name}]\n[python-docx not installed]")
+    except Exception as e:
+        return FileContext(name=name, ext="docx", size_bytes=len(data),
+                          content_type="document", summary="Word document",
+                          context_block=f"[Word Document: {name}]\n[Error: {e}]")
+
+
+def _xlsx_context(data: bytes, name: str, ext: str = "xlsx") -> FileContext:
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        sections = []
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            rows = []
+            for i, row in enumerate(ws.iter_rows(values_only=True)):
+                if i >= 200:
+                    rows.append(f"[... {ws.max_row - 200} more rows ...]")
+                    break
+                row_str = "\t".join("" if v is None else str(v) for v in row)
+                if row_str.strip():
+                    rows.append(row_str)
+            if rows:
+                sections.append(f"=== Sheet: {sheet_name} ===\n" + "\n".join(rows))
+        wb.close()
+        raw = "\n\n".join(sections)
+        text, trunc = _truncate(raw)
+        summary = f"Excel workbook, {len(wb.sheetnames)} sheet(s)"
+        return FileContext(name=name, ext=ext, size_bytes=len(data),
+                          content_type="data", summary=summary,
+                          context_block=f"[Excel File: {name}]\n\n{text}", truncated=trunc)
+    except ImportError:
+        return FileContext(name=name, ext=ext, size_bytes=len(data),
+                          content_type="data", summary="Excel file",
+                          context_block=f"[Excel File: {name}]\n[openpyxl not installed]")
+    except Exception as e:
+        return FileContext(name=name, ext=ext, size_bytes=len(data),
+                          content_type="data", summary="Excel file",
+                          context_block=f"[Excel File: {name}]\n[Error: {e}]")
+
+
+def _pptx_context(data: bytes, name: str) -> FileContext:
+    try:
+        from pptx import Presentation
+        prs = Presentation(io.BytesIO(data))
+        slides_text = []
+        for i, slide in enumerate(prs.slides, 1):
+            texts = []
+            for shape in slide.shapes:
+                if hasattr(shape, "text") and shape.text.strip():
+                    texts.append(shape.text.strip())
+            if texts:
+                slides_text.append(f"--- Slide {i} ---\n" + "\n".join(texts))
+        raw = "\n\n".join(slides_text)
+        text, trunc = _truncate(raw)
+        summary = f"PowerPoint presentation, {len(prs.slides)} slides"
+        return FileContext(name=name, ext="pptx", size_bytes=len(data),
+                          content_type="document", summary=summary,
+                          context_block=f"[PowerPoint: {name}]\nSlides: {len(prs.slides)}\n\n{text}",
+                          truncated=trunc)
+    except ImportError:
+        return FileContext(name=name, ext="pptx", size_bytes=len(data),
+                          content_type="document", summary="PowerPoint presentation",
+                          context_block=f"[PowerPoint: {name}]\n[python-pptx not installed]")
+    except Exception as e:
+        return FileContext(name=name, ext="pptx", size_bytes=len(data),
+                          content_type="document", summary="PowerPoint presentation",
+                          context_block=f"[PowerPoint: {name}]\n[Error: {e}]")
+
+
+def _epub_context(data: bytes, name: str) -> FileContext:
+    try:
+        import ebooklib
+        from ebooklib import epub
+        from html.parser import HTMLParser
+
+        class _Strip(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.parts: list[str] = []
+            def handle_data(self, d):
+                if d.strip():
+                    self.parts.append(d.strip())
+
+        book = epub.read_epub(io.BytesIO(data))  # type: ignore[arg-type]
+        chapters = []
+        for item in book.get_items_of_type(ebooklib.ITEM_DOCUMENT):
+            parser = _Strip()
+            parser.feed(item.get_content().decode("utf-8", errors="replace"))
+            chapter_text = " ".join(parser.parts)
+            if chapter_text.strip():
+                chapters.append(chapter_text)
+
+        raw = "\n\n".join(chapters)
+        text, trunc = _truncate(raw)
+        title = book.get_metadata("DC", "title")
+        title_str = title[0][0] if title else name
+        summary = f"EPUB: {title_str}, {len(chapters)} chapters"
+        return FileContext(name=name, ext="epub", size_bytes=len(data),
+                          content_type="document", summary=summary,
+                          context_block=f"[EPUB: {title_str}]\n\n{text}", truncated=trunc)
+    except ImportError:
+        return FileContext(name=name, ext="epub", size_bytes=len(data),
+                          content_type="document", summary="EPUB book",
+                          context_block=f"[EPUB: {name}]\n[ebooklib not installed]")
+    except Exception as e:
+        return FileContext(name=name, ext="epub", size_bytes=len(data),
+                          content_type="document", summary="EPUB book",
+                          context_block=f"[EPUB: {name}]\n[Error: {e}]")
+
+
 def _archive_context(data: bytes, name: str) -> FileContext:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -305,6 +436,16 @@ async def build_file_context(file: UploadFile = File(...)):
     # ── PDF ──────────────────────────────────────────────────────────────
     if ext == "pdf":
         return _pdf_context(data, name)
+
+    # ── Office / EPUB ─────────────────────────────────────────────────────
+    if ext == "docx":
+        return _docx_context(data, name)
+    if ext in ("xlsx", "xlsm", "xltx", "xltm"):
+        return _xlsx_context(data, name, ext)
+    if ext in ("pptx", "pptm"):
+        return _pptx_context(data, name)
+    if ext == "epub":
+        return _epub_context(data, name)
 
     # ── Image ─────────────────────────────────────────────────────────────
     if ext in IMAGE_EXTS:

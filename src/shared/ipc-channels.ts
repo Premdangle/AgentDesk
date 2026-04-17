@@ -37,6 +37,7 @@ export const IPC = {
   // PDF
   PDF_EXTRACT: 'pdf:extract',
   PDF_EXTRACT_BUFFER: 'pdf:extract-buffer',
+  FILE_EXTRACT_OFFICE: 'file:extractOffice',
 
   // Config (API keys + settings)
   CONFIG_GET: 'config:get',
@@ -50,6 +51,7 @@ export const IPC = {
   CONTEXT_REMOVE: 'context:remove',
   CONTEXT_READ_ALL: 'context:readAll',
   CONTEXT_OPEN_FOLDER: 'context:openFolder',
+  CONTEXT_UPLOAD_FILE: 'context:uploadFile',
 
   // Context Scraping
   CONTEXT_SCRAPE_URL: 'context:scrapeUrl',

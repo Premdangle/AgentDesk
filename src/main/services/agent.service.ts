@@ -108,6 +108,17 @@ function atomicWrite(filePath: string, data: string): void {
 
 export function appendMessage(workspacePath: string, name: string, message: AgentMessage): void {
   const filePath = agentFile(workspacePath, name)
+  if (!fs.existsSync(filePath)) {
+    // Agent file missing — ensure the agents dir exists and create a minimal config
+    fs.mkdirSync(agentsDir(workspacePath), { recursive: true })
+    const now = Date.now()
+    const config: AgentConfig = {
+      version: 1, name, displayName: name, systemPrompt: '', providerId: message.providerId,
+      modelId: message.modelId, createdAt: now, updatedAt: now, history: [message],
+    }
+    atomicWrite(filePath, JSON.stringify(config))
+    return
+  }
   const config = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as AgentConfig
   config.history = config.history ?? []
   config.history.push(message)
@@ -117,6 +128,7 @@ export function appendMessage(workspacePath: string, name: string, message: Agen
 
 export function clearHistory(workspacePath: string, name: string): void {
   const filePath = agentFile(workspacePath, name)
+  if (!fs.existsSync(filePath)) return
   const config = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as AgentConfig
   config.history = []
   config.updatedAt = Date.now()
@@ -152,6 +164,37 @@ export function addContextFiles(workspacePath: string, agentName: string, source
     const name = path.basename(src)
     fs.copyFileSync(src, path.join(dir, name))
   }
+  return listContextFiles(workspacePath, agentName)
+}
+
+/**
+ * Save an uploaded file into the agent's context folder.
+ * - The extracted text is written as `{stem}.md` (injected by resolveContext)
+ * - The original binary (PDF, etc.) is saved under `uploads/{originalName}` for reference
+ * Returns the refreshed context file list.
+ */
+export function uploadContextFile(
+  workspacePath: string,
+  agentName: string,
+  originalName: string,
+  extractedText: string,
+  originalBuffer?: Buffer,
+): ContextFile[] {
+  const dir = contextDir(workspacePath, agentName)
+  fs.mkdirSync(dir, { recursive: true })
+
+  const stem = originalName.replace(/\.[^.]+$/, '')
+  const mdName = `upload-${stem}.md`
+  const header = `<!-- uploaded: ${new Date().toISOString()} | source: ${originalName} -->\n\n`
+  fs.writeFileSync(path.join(dir, mdName), header + extractedText, 'utf-8')
+
+  // Save original file under uploads/ sub-folder for provenance
+  if (originalBuffer) {
+    const uploadsDir = path.join(dir, 'uploads')
+    fs.mkdirSync(uploadsDir, { recursive: true })
+    fs.writeFileSync(path.join(uploadsDir, originalName), originalBuffer)
+  }
+
   return listContextFiles(workspacePath, agentName)
 }
 
