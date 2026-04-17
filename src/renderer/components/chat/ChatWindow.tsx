@@ -21,6 +21,7 @@ import { PROVIDERS, PROVIDER_MAP } from '../../constants/providers'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useStreamingChat } from '../../hooks/useStreamingChat'
 import { useOpenCodeStore } from '../../stores/openCodeStore'
+import { usePromptLibraryStore } from '../../stores/promptLibraryStore'
 import { bridge } from '../../bridge/electron'
 
 interface Props {
@@ -33,6 +34,7 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
   const { workspace } = useWorkspaceStore()
   const { clearHistory, setStreaming, isStreaming } = useChatStore()
   const { mode, setMode } = useModeStore()
+  const { pendingInject, clearPendingInject } = usePromptLibraryStore()
   const { permissionGranted, selectedAgent, availableAgents, ollamaReady, grantPermission, revokePermission, selectAgent, checkOllama, showProjectWizard, closeProjectWizard } = useLocalAgentStore()
   const [contextOpen, setContextOpen] = useState(false)
   const [memoryOpen, setMemoryOpen] = useState(false)
@@ -213,6 +215,8 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
       <ChatInput
         mode={mode}
         onContextUploaded={() => loadContextCounts()}
+        injectPrompt={pendingInject ?? undefined}
+        onInjectConsumed={clearPendingInject}
       />
 
       {/* New project wizard */}

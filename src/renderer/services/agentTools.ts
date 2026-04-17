@@ -233,6 +233,19 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       required: ['query'],
     },
   },
+  // ── Quivr semantic retrieval (FAISS index of ingested files) ───────────
+  {
+    name: 'quivr_search',
+    description: 'Semantic search over files ingested into the local Quivr FAISS index. Returns relevant excerpts. Requires Quivr to be installed and at least one file ingested.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Natural-language query to retrieve semantically similar chunks for' },
+        top_k: { type: 'string', description: 'Number of chunks to return (default: 5)' },
+      },
+      required: ['query'],
+    },
+  },
   // ── Data analysis tool ────────────────────────────────────────────────
   {
     name: 'analyze_data',
@@ -803,6 +816,22 @@ export async function executeTool(
           `${i + 1}. ${r.relPath}:${r.line} (score: ${r.score.toFixed(2)})\n   ${r.content}`
         ).join('\n\n')
         return { id, content: `Found ${results.length} results:\n\n${lines}`, isError: false }
+      }
+
+      // ── Quivr semantic retrieval ─────────────────────────────────────────
+
+      case 'quivr_search': {
+        const query = args['query'] as string
+        if (!query) return { id, content: 'Error: quivr_search requires a "query" argument', isError: true }
+        const topK = args['top_k'] ? parseInt(args['top_k'] as string, 10) : 5
+        const res = await (bridge as any).quivr.search({ query, topK })
+        if (!res.ok) return { id, content: `Quivr search failed: ${res.error ?? 'unknown'}`, isError: true }
+        const chunks = (res.chunks ?? []) as Array<{ content: string; source: string }>
+        if (chunks.length === 0) return { id, content: 'No Quivr results (index may be empty — ingest files first).', isError: false }
+        const formatted = chunks.map((c, i) =>
+          `[${i + 1}] ${c.source || '(unknown source)'}\n${c.content}`
+        ).join('\n\n---\n\n')
+        return { id, content: `Quivr returned ${chunks.length} chunk(s):\n\n${formatted}`, isError: false }
       }
 
       // ── Analyze data ──────────────────────────────────────────────────────

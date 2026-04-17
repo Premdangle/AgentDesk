@@ -7,6 +7,8 @@ import * as os from 'os'
 const MANAGED_DIR = path.join(os.homedir(), '.agentdesk', 'servers', 'opencode')
 const BUN_DIR = path.join(os.homedir(), '.bun', 'bin')
 const BUN_BIN = path.join(BUN_DIR, 'bun')
+const OPENCODE_CONFIG_DIR  = path.join(os.homedir(), '.config', 'opencode')
+const OPENCODE_CONFIG_FILE = path.join(OPENCODE_CONFIG_DIR, 'opencode.json')
 export const PORT = 7742
 let proc: ChildProcess | null = null
 
@@ -85,6 +87,99 @@ export function start(onLog: (m: string) => void): void {
 
 export function stop(): void {
   if (proc) { proc.kill('SIGTERM'); proc = null }
+}
+
+// ── OpenCode config: one-click Ollama setup ─────────────────────────────────
+
+export interface OpenCodeConfigStatus {
+  configPath:     string
+  configured:     boolean
+  isOllama:       boolean
+  activeModel:    string | null
+  ollamaModels:   string[]
+}
+
+/**
+ * Read OpenCode's config file and report whether it's currently pointed at
+ * Ollama. Non-destructive — returns safe defaults if the file is missing.
+ */
+export function getConfigStatus(): OpenCodeConfigStatus {
+  if (!fs.existsSync(OPENCODE_CONFIG_FILE)) {
+    return { configPath: OPENCODE_CONFIG_FILE, configured: false, isOllama: false, activeModel: null, ollamaModels: [] }
+  }
+  try {
+    const raw = fs.readFileSync(OPENCODE_CONFIG_FILE, 'utf8')
+    const cfg = JSON.parse(raw) as { model?: string; provider?: Record<string, { models?: Record<string, unknown> }> }
+    const activeModel = cfg.model ?? null
+    const ollama = cfg.provider?.ollama
+    const ollamaModels = ollama?.models ? Object.keys(ollama.models) : []
+    return {
+      configPath: OPENCODE_CONFIG_FILE,
+      configured: true,
+      isOllama: !!activeModel && activeModel.startsWith('ollama/'),
+      activeModel,
+      ollamaModels,
+    }
+  } catch {
+    return { configPath: OPENCODE_CONFIG_FILE, configured: false, isOllama: false, activeModel: null, ollamaModels: [] }
+  }
+}
+
+/**
+ * Write an OpenCode config that uses Ollama as the provider via OpenAI-
+ * compatible adapter. Preserves existing providers (e.g. anthropic/openai) by
+ * merging into whatever is already in the config.
+ *
+ * The generated config:
+ *   {
+ *     "provider": {
+ *       "ollama": {
+ *         "npm": "@ai-sdk/openai-compatible",
+ *         "name": "Ollama (local)",
+ *         "options": { "baseURL": "http://localhost:11434/v1" },
+ *         "models": { "<model>": { "name": "<model>" }, ... }
+ *       }
+ *     },
+ *     "model": "ollama/<activeModel>"
+ *   }
+ */
+export function useOllama(params: { models: string[]; activeModel: string; baseUrl?: string }): { ok: boolean; configPath: string; error?: string } {
+  if (params.models.length === 0) {
+    return { ok: false, configPath: OPENCODE_CONFIG_FILE, error: 'No Ollama models provided.' }
+  }
+  try {
+    fs.mkdirSync(OPENCODE_CONFIG_DIR, { recursive: true })
+
+    // Merge with existing config if present
+    let existing: Record<string, unknown> = {}
+    if (fs.existsSync(OPENCODE_CONFIG_FILE)) {
+      try { existing = JSON.parse(fs.readFileSync(OPENCODE_CONFIG_FILE, 'utf8')) as Record<string, unknown> } catch {}
+    }
+    const baseUrl = params.baseUrl ?? 'http://localhost:11434/v1'
+    const modelsMap: Record<string, { name: string }> = {}
+    for (const m of params.models) modelsMap[m] = { name: m }
+
+    const existingProvider = (existing.provider as Record<string, unknown>) ?? {}
+    const merged = {
+      ...existing,
+      $schema: 'https://opencode.ai/config.json',
+      provider: {
+        ...existingProvider,
+        ollama: {
+          npm:     '@ai-sdk/openai-compatible',
+          name:    'Ollama (local)',
+          options: { baseURL: baseUrl },
+          models:  modelsMap,
+        },
+      },
+      model: `ollama/${params.activeModel}`,
+    }
+
+    fs.writeFileSync(OPENCODE_CONFIG_FILE, JSON.stringify(merged, null, 2), 'utf8')
+    return { ok: true, configPath: OPENCODE_CONFIG_FILE }
+  } catch (e) {
+    return { ok: false, configPath: OPENCODE_CONFIG_FILE, error: e instanceof Error ? e.message : String(e) }
+  }
 }
 
 function runCmd(cwd: string, cmd: string, onLog: (m: string) => void, timeoutMs: number): Promise<void> {

@@ -31,6 +31,8 @@ import { registerStableDiffusionIpc } from './stablediffusion.ipc'
 import { registerOpenCodeIpc } from './opencode.ipc'
 import { registerOpenClaudeIpc } from './openclaude.ipc'
 import { registerSkillSeekersIpc } from './skillseekers.ipc'
+import { registerDeepAgentsIpc } from './deepagents.ipc'
+import { registerQuivrIpc } from './quivr.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -65,4 +67,6 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerOpenCodeIpc(win)
   registerOpenClaudeIpc(win)
   registerSkillSeekersIpc(win)
+  registerDeepAgentsIpc(win)
+  registerQuivrIpc(win)
 }

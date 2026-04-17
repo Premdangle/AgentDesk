@@ -66,7 +66,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
 
 // ── Component ───────────────────────────────────────────────────────────────
 
-export function ChatInput({ mode = 'chat', onContextUploaded }: { mode?: ChatMode; onContextUploaded?: () => void }) {
+export function ChatInput({ mode = 'chat', onContextUploaded, injectPrompt, onInjectConsumed }: { mode?: ChatMode; onContextUploaded?: () => void; injectPrompt?: string; onInjectConsumed?: () => void }) {
   const [value, setValue] = useState('')
   const [showCommands, setShowCommands] = useState(false)
   const [selectedIdx, setSelectedIdx] = useState(0)
@@ -126,6 +126,15 @@ export function ChatInput({ mode = 'chat', onContextUploaded }: { mode?: ChatMod
   const activeDesignName = designSystems.find((s) => s.id === activeSystemId)?.name
 
   useEffect(() => { loadDesignSystems() }, [loadDesignSystems])
+
+  // Prompt Library inject: when another component sets pendingInject, drop the
+  // text into the textarea and focus it. The caller clears pendingInject after.
+  useEffect(() => {
+    if (!injectPrompt) return
+    setValue(injectPrompt)
+    textareaRef.current?.focus()
+    onInjectConsumed?.()
+  }, [injectPrompt, onInjectConsumed])
 
   // Filter commands based on what user typed after "/"
   const query = value.startsWith('/') ? value.slice(1).toLowerCase() : ''

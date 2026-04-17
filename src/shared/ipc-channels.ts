@@ -288,11 +288,13 @@ export const IPC = {
   SD_CANCEL_DOWNLOAD:   'stablediffusion:cancelDownload',
 
   // OpenCode
-  OPENCODE_STATUS:  'opencode:status',
-  OPENCODE_INSTALL: 'opencode:install',
-  OPENCODE_START:   'opencode:start',
-  OPENCODE_STOP:    'opencode:stop',
-  OPENCODE_LOG:     'opencode:log',
+  OPENCODE_STATUS:         'opencode:status',
+  OPENCODE_INSTALL:        'opencode:install',
+  OPENCODE_START:          'opencode:start',
+  OPENCODE_STOP:           'opencode:stop',
+  OPENCODE_LOG:            'opencode:log',
+  OPENCODE_CONFIG_STATUS:  'opencode:configStatus',
+  OPENCODE_USE_OLLAMA:     'opencode:useOllama',
 
   // OpenClaude
   OPENCLAUDE_STATUS:  'openclaude:status',
@@ -314,6 +316,22 @@ export const IPC = {
   SKILLSEEKERS_CREATE:          'skillseekers:create',
   SKILLSEEKERS_LIST_CONFIGS:    'skillseekers:listConfigs',
   SKILLSEEKERS_GET_CONFIG:      'skillseekers:getConfig',
+
+  // Deep Agents (LangGraph-based autonomous agent runtime)
+  DEEPAGENTS_STATUS:   'deepagents:status',
+  DEEPAGENTS_INSTALL:  'deepagents:install',
+  DEEPAGENTS_RUN:      'deepagents:run',
+  DEEPAGENTS_CANCEL:   'deepagents:cancel',
+  DEEPAGENTS_LOG:      'deepagents:log',
+
+  // Quivr (RAG framework)
+  QUIVR_STATUS:   'quivr:status',
+  QUIVR_INSTALL:  'quivr:install',
+  QUIVR_INGEST:   'quivr:ingest',
+  QUIVR_ASK:      'quivr:ask',
+  QUIVR_SEARCH:   'quivr:search',
+  QUIVR_CLEAR:    'quivr:clear',
+  QUIVR_LOG:      'quivr:log',
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]

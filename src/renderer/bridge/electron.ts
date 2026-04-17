@@ -478,10 +478,12 @@ export const bridge = {
     getModelsDir:   () => invoke<string>('stablediffusion:getModelsDir'),
   },
   opencode: {
-    status:  () => invoke<{ installed: boolean; running: boolean; port: number }>('opencode:status'),
-    install: () => invoke<{ ok: boolean; error?: string }>('opencode:install'),
-    start:   () => invoke<{ ok: boolean }>('opencode:start'),
-    stop:    () => invoke<{ ok: boolean }>('opencode:stop'),
+    status:       () => invoke<{ installed: boolean; running: boolean; port: number }>('opencode:status'),
+    install:      () => invoke<{ ok: boolean; error?: string }>('opencode:install'),
+    start:        () => invoke<{ ok: boolean }>('opencode:start'),
+    stop:         () => invoke<{ ok: boolean }>('opencode:stop'),
+    configStatus: () => invoke<{ configPath: string; configured: boolean; isOllama: boolean; activeModel: string | null; ollamaModels: string[] }>(IPC.OPENCODE_CONFIG_STATUS),
+    useOllama:    (p: { models: string[]; activeModel: string; baseUrl?: string }) => invoke<{ ok: boolean; configPath: string; error?: string }>(IPC.OPENCODE_USE_OLLAMA, p),
   },
   openclaude: {
     status:  () => invoke<{ installed: boolean; running: boolean; port: number }>('openclaude:status'),
@@ -502,6 +504,22 @@ export const bridge = {
                        invoke<{ ok: boolean; outputPath?: string; error?: string }>(IPC.SKILLSEEKERS_CREATE, p),
     listConfigs:     () => invoke<Array<{ name: string; description: string; category?: string; tags?: string[]; type?: string }>>(IPC.SKILLSEEKERS_LIST_CONFIGS),
     getConfig:       (name: string) => invoke<{ name: string; description: string } | null>(IPC.SKILLSEEKERS_GET_CONFIG, name),
+  },
+
+  deepagents: {
+    status:  () => invoke<{ installed: boolean; running: boolean; version: string | null }>(IPC.DEEPAGENTS_STATUS),
+    install: () => invoke<{ ok: boolean; error?: string }>(IPC.DEEPAGENTS_INSTALL),
+    run:     (p: { task: string; model?: string; ollamaBaseUrl?: string }) => invoke<{ ok: boolean; error?: string }>(IPC.DEEPAGENTS_RUN, p),
+    cancel:  () => invoke<{ ok: boolean }>(IPC.DEEPAGENTS_CANCEL),
+  },
+
+  quivr: {
+    status:  () => invoke<{ installed: boolean; running: boolean; version: string | null; indexBuilt: boolean; ingestedFiles: number }>(IPC.QUIVR_STATUS),
+    install: () => invoke<{ ok: boolean; error?: string }>(IPC.QUIVR_INSTALL),
+    ingest:  (p: { paths: string[] }) => invoke<{ ok: boolean; error?: string; count?: number }>(IPC.QUIVR_INGEST, p),
+    ask:     (p: { question: string }) => invoke<{ ok: boolean; answer?: string; error?: string }>(IPC.QUIVR_ASK, p),
+    search:  (p: { query: string; topK?: number }) => invoke<{ ok: boolean; chunks?: Array<{ content: string; source: string; score?: number }>; error?: string }>(IPC.QUIVR_SEARCH, p),
+    clear:   () => invoke<{ ok: boolean }>(IPC.QUIVR_CLEAR),
   },
 
   n8n: {
@@ -573,5 +591,9 @@ export const bridge = {
       window.electron.on(IPC.SKILLSEEKERS_LOG, listener as (...args: unknown[]) => void),
     skillseekersUpdateProgress: (listener: (msg: string) => void) =>
       window.electron.on(IPC.SKILLSEEKERS_UPDATE_PROGRESS, listener as (...args: unknown[]) => void),
+    deepAgentsLog: (listener: (msg: string) => void) =>
+      window.electron.on(IPC.DEEPAGENTS_LOG, listener as (...args: unknown[]) => void),
+    quivrLog: (listener: (msg: string) => void) =>
+      window.electron.on(IPC.QUIVR_LOG, listener as (...args: unknown[]) => void),
   },
 }

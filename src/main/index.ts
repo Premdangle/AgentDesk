@@ -8,6 +8,8 @@ import { disconnect as disconnectSync } from './services/sync.service'
 import { stopBackend as stopRagBackend } from './services/ragBackend.service'
 import { stopBackend as stopN8nBackend } from './services/n8nBackend.service'
 import { stopGateway as stopOpenClawGateway } from './services/openclaw.service'
+import { cancel as cancelDeepAgents } from './services/deepagents.service'
+import { cancel as cancelQuivr } from './services/quivr.service'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -67,6 +69,8 @@ app.on('before-quit', async () => {
   await stopRagBackend()
   await stopN8nBackend()
   stopOpenClawGateway()
+  cancelDeepAgents()
+  cancelQuivr()
   await terminateWorker()
 })
 

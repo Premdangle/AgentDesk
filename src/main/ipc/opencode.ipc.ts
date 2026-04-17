@@ -23,4 +23,10 @@ export function registerOpenCodeIpc(win?: BrowserWindow): void {
     opencodeService.stop()
     return { ok: true }
   })
+
+  ipcMain.handle(IPC.OPENCODE_CONFIG_STATUS, () => opencodeService.getConfigStatus())
+
+  ipcMain.handle(IPC.OPENCODE_USE_OLLAMA, (_e, params: { models: string[]; activeModel: string; baseUrl?: string }) =>
+    opencodeService.useOllama(params)
+  )
 }

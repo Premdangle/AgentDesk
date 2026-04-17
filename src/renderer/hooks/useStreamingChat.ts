@@ -19,6 +19,7 @@ import { executeTool, needsPermission } from '../services/agentTools'
 import { applyBudget } from '../services/contextBudget'
 import { openCodeClient } from '../services/openCodeClient'
 import { useOpenCodeStore } from '../stores/openCodeStore'
+import { useQuivrStore } from '../stores/quivrStore'
 import type { ToolCallMessage } from '../services/toolCaller'
 import type { ProviderId } from '../types/provider'
 import type { AgentMessage, AgentConfig, ToolCallRecord } from '../types/agent'
@@ -351,6 +352,30 @@ async function resolvePinnedFiles(workspacePath: string, pinnedFiles: string[]) 
 interface VectorDbStore {
   config: { enabled: boolean }
   search: (workspacePath: string, query: string) => Promise<SearchResult[]>
+}
+
+/**
+ * Fetch top-k semantically similar chunks from the Quivr FAISS index and
+ * format them as a <quivr_context> block. Returns '' on any failure or when
+ * the index is empty so the caller can safely concat the result.
+ */
+async function resolveQuivrContext(query: string): Promise<string> {
+  const trimmed = query.trim()
+  if (!trimmed) return ''
+  try {
+    const res = await Promise.race([
+      useQuivrStore.getState().search(trimmed, 5),
+      new Promise<{ ok: false; error: string }>((_, reject) =>
+        setTimeout(() => reject(new Error('Quivr search timeout')), 8000)),
+    ])
+    if (!res.ok || !res.chunks || res.chunks.length === 0) return ''
+    const body = res.chunks
+      .map((c, i) => `[${i + 1}] ${c.source || 'unknown'}\n${c.content}`)
+      .join('\n\n---\n\n')
+    return `\n\n<quivr_context>\n${body}\n</quivr_context>`
+  } catch {
+    return ''
+  }
 }
 
 async function resolveRag(workspacePath: string, query: string, vectordb: VectorDbStore) {
@@ -736,7 +761,8 @@ export function useStreamingChat() {
     const { config: ocConfig, skillContent: ocSkill } = useObsidianClawStore.getState()
 
     // Build full context in parallel — each resolver catches its own errors
-    const [contextText, pinned, rag, memoryContext, instructionsText, skillsPrompt, designSystemContent, claudeMemContext] = await Promise.all([
+    const quivrEnabled = useQuivrStore.getState().useInChat && useQuivrStore.getState().indexBuilt
+    const [contextText, pinned, rag, memoryContext, instructionsText, skillsPrompt, designSystemContent, claudeMemContext, quivrText] = await Promise.all([
       resolveContext(workspacePath, agentName, content).catch(() => ''),
       resolvePinnedFiles(workspacePath, pinnedFiles).catch(() => ({ attachments: [] as AgentMessage['attachments'], text: '' })),
       useRag ? resolveRag(workspacePath, content, vectordb).catch(() => ({ text: '', results: [] as SearchResult[] })) : { text: '', results: [] as SearchResult[] },
@@ -745,6 +771,7 @@ export function useStreamingChat() {
       bridge.skills.buildPrompt(workspacePath, agentName).catch(() => ''),
       designSystemId ? getDesignContent(designSystemId).catch(() => null) : Promise.resolve(null),
       resolveClaudeMemContext(workspacePath).catch(() => ''),
+      quivrEnabled ? resolveQuivrContext(content).catch(() => '') : Promise.resolve(''),
     ])
 
     const activeDesignName = designSystems.find((s) => s.id === designSystemId)?.name ?? designSystemId ?? ''
@@ -755,7 +782,7 @@ export function useStreamingChat() {
       ? `\n\n<obsidian_skill vault="${ocConfig.vaultPath}">\n${ocSkill}\n</obsidian_skill>`
       : ''
 
-    const fullContent = content + instructionsText + contextText + pinned.text + rag.text + designBlock + obsidianBlock
+    const fullContent = content + instructionsText + contextText + pinned.text + rag.text + quivrText + designBlock + obsidianBlock
 
     addUserMessage(workspacePath, agentName, content, pinned.attachments?.length ? pinned.attachments : undefined)
     const assistantId = addAssistantPlaceholder()
