@@ -33,6 +33,13 @@ export interface AgentMessage {
   toolCalls?: ToolCallRecord[]
   usage?: AgentUsage
   agentRound?: number
+  /**
+   * Ephemeral status line shown under the assistant message while it's
+   * streaming — used for opaque backends (OpenCode, OpenClaude) that do not
+   * stream tokens in real time, so the user has something to look at other
+   * than an empty bubble. Cleared when the message finishes.
+   */
+  streamingStatus?: string
 }
 
 export interface AgentConfig {

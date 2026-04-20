@@ -21,6 +21,7 @@ import { PROVIDERS, PROVIDER_MAP } from '../../constants/providers'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useStreamingChat } from '../../hooks/useStreamingChat'
 import { useOpenCodeStore } from '../../stores/openCodeStore'
+import { useOpenClaudeStore } from '../../stores/openClaudeStore'
 import { usePromptLibraryStore } from '../../stores/promptLibraryStore'
 import { bridge } from '../../bridge/electron'
 
@@ -84,6 +85,15 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
         return
       }
     }
+    if (newMode === 'openclaude') {
+      const { running } = useOpenClaudeStore.getState()
+      if (!running) {
+        toast.error('OpenClaude is not running', {
+          description: 'Start OpenClaude from Servers → OpenClaude first.',
+        })
+        return
+      }
+    }
     if (newMode === 'local-agent') {
       await checkOllama()
       const { permissionGranted: granted, availableAgents: agents, selectedAgent: sel, ollamaReady: ready } = useLocalAgentStore.getState()
@@ -110,9 +120,16 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
 
   async function handleModelChange(modelId: string) {
     if (!workspace || !activeAgent) return
-    // Check static providers first, then fall back to Ollama for unknown models
+    // Check static providers first, then fall back to Ollama for unknown models.
+    // OpenClaude/OpenCode selections are detected via their model-id prefixes;
+    // providerId stays at the current value since both servers speak their own
+    // protocols — the actual routing is handled in useStreamingChat by
+    // checking the modelId prefix.
     const newProvider = PROVIDERS.find((p) => p.models.some((m) => m.id === modelId))
-    const providerId = newProvider?.id ?? 'ollama' // If not in static list, it's an Ollama model
+    const providerId = newProvider?.id
+      ?? (modelId.startsWith('openclaude/') || modelId.startsWith('opencode/')
+            ? activeAgent.providerId
+            : 'ollama')
     await updateAgent(workspace.path, activeAgent.name, {
       modelId,
       providerId,

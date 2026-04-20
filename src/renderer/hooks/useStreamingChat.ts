@@ -19,6 +19,7 @@ import { executeTool, needsPermission } from '../services/agentTools'
 import { applyBudget } from '../services/contextBudget'
 import { openCodeClient } from '../services/openCodeClient'
 import { useOpenCodeStore } from '../stores/openCodeStore'
+import { useOpenClaudeStore } from '../stores/openClaudeStore'
 import { useQuivrStore } from '../stores/quivrStore'
 import type { ToolCallMessage } from '../services/toolCaller'
 import type { ProviderId } from '../types/provider'
@@ -833,12 +834,88 @@ export function useStreamingChat() {
     const isPlanExecution = planMode && /^(next|go|continue|execute|yes|skip|stop)\b/i.test(content.trim())
 
     try {
-      // ── OpenCode routing ─────────────────────────────────────────────────
-      // When OpenCode is installed and running, delegate all requests to it.
-      // OpenCode handles its own AI provider calls, tool execution, and streaming.
       const { mode: currentMode } = useModeStore.getState()
+
+      // ── OpenClaude routing ───────────────────────────────────────────────
+      // Triggered two ways:
+      //   1. modelId starts with `openclaude/` (picked from the Model dropdown)
+      //   2. mode === 'openclaude' (picked from the Mode selector)
+      // The OpenClaude CLI runs stateless per invocation, so we must bundle
+      // EVERYTHING the agent would normally see (context files, memory, and
+      // chat history) into a single prompt before we hand it off.
+      const openclaudeByModel = (agentConfig.modelId ?? '').startsWith('openclaude/')
+      const openclaudeByMode  = currentMode === 'openclaude'
+      if (openclaudeByModel || openclaudeByMode) {
+        const oc = useOpenClaudeStore.getState()
+        if (!oc.running) throw new Error('OpenClaude is not running. Start it from Servers → OpenClaude first.')
+
+        // Chat history (exclude the placeholder and any streaming msgs)
+        const priorMessages = useChatStore.getState().messages
+          .filter((m) => !m.isStreaming && m.id !== assistantId && m.content.trim() !== '')
+          .map((m) => `[${m.role.toUpperCase()}]: ${m.content.trim()}`)
+          .join('\n\n')
+
+        // Combined system-style context: agent system prompt + memory blocks
+        const systemPromptBlock = agentConfig.systemPrompt.trim()
+          ? `<system_prompt>\n${agentConfig.systemPrompt.trim()}\n</system_prompt>\n\n`
+          : ''
+        const memoryBlock = (memoryContext + claudeMemContext).trim()
+          ? `<memory>\n${(memoryContext + claudeMemContext).trim()}\n</memory>\n\n`
+          : ''
+        const historyBlock = priorMessages
+          ? `<conversation_history>\n${priorMessages}\n</conversation_history>\n\n`
+          : ''
+
+        // fullContent already contains: user message + instructions + context
+        // files + pinned + RAG + Quivr + design system + obsidian blocks
+        const openclaudePrompt = systemPromptBlock + memoryBlock + historyBlock + fullContent
+
+        // Live progress ticker — OpenClaude CLI is especially opaque
+        // (one-shot process that may take 30–120s before any output).
+        const startedAt = Date.now()
+        let lastChunkAt = Date.now()
+        let hasReceivedText = false
+        const ticker = setInterval(() => {
+          const elapsed   = Math.floor((Date.now() - startedAt)   / 1000)
+          const sinceLast = Math.floor((Date.now() - lastChunkAt) / 1000)
+          const status = !hasReceivedText
+            ? `Launching OpenClaude CLI… ${elapsed}s`
+            : sinceLast > 3
+              ? `Still working… ${elapsed}s`
+              : `Streaming… ${elapsed}s`
+          updateMessage(assistantId, { streamingStatus: status })
+        }, 1000)
+        updateMessage(assistantId, { streamingStatus: 'Launching OpenClaude CLI… 0s' })
+
+        let accumulated = ''
+        const unsub = (bridge.on as any).openclaudeLog?.((msg: string) => {
+          lastChunkAt = Date.now()
+          hasReceivedText = true
+          accumulated += msg
+          updateMessage(assistantId, { content: accumulated })
+        })
+        try {
+          const result = await oc.ask(openclaudePrompt, workspacePath)
+          // If streaming didn't fire, fall back to the returned string.
+          const final = accumulated.trim().length > 0 ? accumulated : result
+          updateMessage(assistantId, { content: final, isStreaming: false, streamingStatus: undefined })
+        } finally {
+          clearInterval(ticker)
+          if (typeof unsub === 'function') unsub()
+          updateMessage(assistantId, { streamingStatus: undefined })
+        }
+        await persistAssistantMessage(workspacePath, agentName, assistantId)
+        return
+      }
+
+      // ── OpenCode routing ─────────────────────────────────────────────────
+      // Triggered two ways:
+      //   1. mode === 'opencode' (picked from the Mode selector)
+      //   2. modelId starts with `opencode/` (picked from the Model dropdown)
+      // Either way we forward the prompt to the local OpenCode HTTP server.
       const { running: ocRunning, port: ocPort } = useOpenCodeStore.getState()
-      if (currentMode === 'opencode') {
+      const opencodeByModel = (agentConfig.modelId ?? '').startsWith('opencode/')
+      if (currentMode === 'opencode' || opencodeByModel) {
         if (!ocRunning) throw new Error('OpenCode is not running. Start it from Servers → OpenCode first.')
         openCodeClient.setPort(ocPort)
 
@@ -847,12 +924,35 @@ export function useStreamingChat() {
           .filter((m) => !m.isStreaming && m.id !== assistantId && m.content.trim() !== '')
           .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
 
+        // Live progress ticker — updates every second so the user sees the
+        // assistant bubble is alive while OpenCode grinds through tool calls.
+        const startedAt = Date.now()
+        let lastChunkAt = Date.now()
+        let hasReceivedText = false
+        const ticker = setInterval(() => {
+          const elapsed   = Math.floor((Date.now() - startedAt)   / 1000)
+          const sinceLast = Math.floor((Date.now() - lastChunkAt) / 1000)
+          const status = !hasReceivedText
+            ? `Contacting OpenCode… ${elapsed}s`
+            : sinceLast > 3
+              ? `Still working (maybe running tools)… ${elapsed}s`
+              : `Streaming… ${elapsed}s`
+          updateMessage(assistantId, { streamingStatus: status })
+        }, 1000)
+        updateMessage(assistantId, { streamingStatus: 'Contacting OpenCode… 0s' })
+
         let accumulated = ''
-        for await (const chunk of openCodeClient.sendMessage(workspacePath, fullContent, history, abortController.signal)) {
-          accumulated += chunk
-          updateMessage(assistantId, { content: accumulated })
+        try {
+          for await (const chunk of openCodeClient.sendMessage(workspacePath, fullContent, history, abortController.signal)) {
+            lastChunkAt = Date.now()
+            hasReceivedText = true
+            accumulated += chunk
+            updateMessage(assistantId, { content: accumulated })
+          }
+        } finally {
+          clearInterval(ticker)
         }
-        updateMessage(assistantId, { content: accumulated, isStreaming: false })
+        updateMessage(assistantId, { content: accumulated, isStreaming: false, streamingStatus: undefined })
       } else if (useTools || isPlanExecution || localAgentMode) {
         // Agent mode OR plan execution: use tool calling
         const isProjectMode = localAgentMode && !!useLocalAgentStore.getState().projectName

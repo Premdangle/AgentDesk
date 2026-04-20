@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MessageSquare, ClipboardList, Wrench, Brain, Cpu, Info, X, FlaskConical, Bug, Code2, ChevronDown, Check } from 'lucide-react'
+import { MessageSquare, ClipboardList, Wrench, Brain, Cpu, Info, X, FlaskConical, Bug, Code2, Bot, ChevronDown, Check } from 'lucide-react'
 import { useOpenCodeStore } from '../../stores/openCodeStore'
 import { cn } from '../../lib/utils'
 import type { ChatMode } from '../../types/modes'
@@ -171,6 +171,26 @@ const MODES: Array<{ id: ChatMode; label: string; icon: typeof MessageSquare; co
         'Start OpenCode from Servers → OpenCode before switching to this mode.',
         'OpenCode uses its own provider/model config — set API keys inside OpenCode.',
         'Chat history from AgentDesk is replayed on the first message of each session.',
+      ],
+    },
+  },
+  {
+    id: 'openclaude', label: 'OpenClaude', icon: Bot,
+    color: 'text-fuchsia-500 dark:text-fuchsia-400',
+    dotColor: 'bg-fuchsia-500',
+    info: {
+      summary: 'Routes all chat requests through a local OpenClaude gRPC server — a Claude Code-compatible coding agent that speaks the Anthropic protocol directly.',
+      useCases: [
+        'Run Claude Code workflows through a managed local server',
+        'Use OpenClaude\'s tool suite without leaving AgentDesk',
+        'Keep coding sessions on your machine with full context',
+        'Delegate work to OpenClaude while retaining AgentDesk\'s context pipeline',
+      ],
+      howItWorks: 'When active, each message is forwarded to the OpenClaude server (gRPC on port 50051) via its ask() endpoint. The reply streams back as text chunks and lands in the chat. Install and start OpenClaude from the Servers panel first.',
+      tips: [
+        'Start OpenClaude from Servers → OpenClaude before switching to this mode.',
+        'OpenClaude uses its own Anthropic API key — configure it inside OpenClaude\'s settings.',
+        'For one-off delegation, use the /openclaude slash command in Chat mode instead.',
       ],
     },
   },

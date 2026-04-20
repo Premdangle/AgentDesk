@@ -146,12 +146,27 @@ export const MessageBubble = memo(function MessageBubble({ message, agentColor, 
               <span className="w-2 h-2 rounded-full bg-[var(--color-muted-foreground)] animate-bounce" style={{ animationDelay: '150ms' }} />
               <span className="w-2 h-2 rounded-full bg-[var(--color-muted-foreground)] animate-bounce" style={{ animationDelay: '300ms' }} />
             </div>
-            {mode === 'reason' && <span className="text-[10px] text-cyan-500 font-medium">Thinking...</span>}
-            {mode === 'plan' && <span className="text-[10px] text-violet-500 font-medium">Planning...</span>}
-            {(mode === 'agent' || mode === 'local-agent') && !message.agentRound && <span className="text-[10px] text-orange-500 font-medium">Starting...</span>}
+            {message.streamingStatus
+              ? <span className="text-[10px] text-(--color-primary) font-medium">{message.streamingStatus}</span>
+              : <>
+                  {mode === 'reason' && <span className="text-[10px] text-cyan-500 font-medium">Thinking...</span>}
+                  {mode === 'plan' && <span className="text-[10px] text-violet-500 font-medium">Planning...</span>}
+                  {(mode === 'agent' || mode === 'local-agent') && !message.agentRound && <span className="text-[10px] text-orange-500 font-medium">Starting...</span>}
+                </>}
           </div>
         ) : (
-          <MessageContent content={message.content} isStreaming={message.isStreaming} />
+          <>
+            <MessageContent content={message.content} isStreaming={message.isStreaming} />
+            {/* Live status line for long-running backends (OpenCode, OpenClaude).
+                Shown AFTER the partial content so users see both the stream and
+                the elapsed-time heartbeat. */}
+            {message.isStreaming && message.streamingStatus && (
+              <div className="flex items-center gap-1.5 mt-2 text-[10px] text-(--color-primary) font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-(--color-primary) animate-pulse" />
+                {message.streamingStatus}
+              </div>
+            )}
+          </>
         )}
 
         {/* Plan display */}

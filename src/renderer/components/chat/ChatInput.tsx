@@ -877,57 +877,6 @@ export function ChatInput({ mode = 'chat', onContextUploaded, injectPrompt, onIn
           )}
         </div>
 
-        {/* OpenCode pill */}
-        <button
-          onClick={async () => {
-            if (!oc.installed) { await oc.install() }
-            else if (!oc.running) { await oc.start() }
-            else { setValue((v) => v.startsWith('/opencode') ? v : `/opencode ${v}`); textareaRef.current?.focus() }
-          }}
-          title={
-            !oc.installed ? 'Click to install OpenCode'
-            : oc.running ? 'Running — click to prefix your message with /opencode'
-            : 'Installed — click to start OpenCode server'
-          }
-          className={cn(
-            'flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all',
-            oc.running
-              ? 'bg-blue-500/10 border-blue-500/30 text-blue-500 hover:bg-blue-500/20'
-              : oc.installed
-                ? 'bg-[var(--color-muted)]/40 border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-blue-500/30 hover:text-blue-500'
-                : 'bg-[var(--color-muted)]/40 border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-blue-500/30 hover:text-blue-500'
-          )}
-        >
-          {oc.installing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Code2 className="w-3 h-3" />}
-          <span>OpenCode</span>
-          <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', oc.running ? 'bg-green-400' : oc.installed ? 'bg-yellow-400' : 'bg-gray-400')} />
-        </button>
-
-        {/* OpenClaude pill */}
-        <button
-          onClick={async () => {
-            if (!ocl.installed) { await ocl.install() }
-            else if (!ocl.running) { await ocl.start() }
-            else { setValue((v) => v.startsWith('/openclaude') ? v : `/openclaude ${v}`); textareaRef.current?.focus() }
-          }}
-          title={
-            !ocl.installed ? 'Click to install OpenClaude'
-            : ocl.running ? 'Running — click to prefix your message with /openclaude'
-            : 'Installed — click to start OpenClaude server'
-          }
-          className={cn(
-            'flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all',
-            ocl.running
-              ? 'bg-violet-500/10 border-violet-500/30 text-violet-500 hover:bg-violet-500/20'
-              : ocl.installed
-                ? 'bg-[var(--color-muted)]/40 border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-violet-500/30 hover:text-violet-500'
-                : 'bg-[var(--color-muted)]/40 border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-violet-500/30 hover:text-violet-500'
-          )}
-        >
-          {ocl.installing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Cpu className="w-3 h-3" />}
-          <span>OpenClaude</span>
-          <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', ocl.running ? 'bg-green-400' : ocl.installed ? 'bg-yellow-400' : 'bg-gray-400')} />
-        </button>
       </div>
 
       <div className="flex gap-2 items-end">

@@ -1,4 +1,4 @@
-export type ChatMode = 'chat' | 'plan' | 'agent' | 'reason' | 'local-agent' | 'tdd' | 'debug' | 'opencode'
+export type ChatMode = 'chat' | 'plan' | 'agent' | 'reason' | 'local-agent' | 'tdd' | 'debug' | 'opencode' | 'openclaude'
 
 export interface PlanStep {
   id: string
