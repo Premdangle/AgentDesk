@@ -99,7 +99,7 @@ import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
 import { useSkillSeekersStore } from '../../stores/skillSeekersStore'
 
-export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'data' | 'openclaw' | 'airllm' | 'langchain' | 'obsidianclaw' | 'firecrawl' | 'stablediffusion' | 'opencode' | 'openclaude' | 'skillseekers' | 'promptlibrary' | 'deepagents' | 'quivr' | null
+export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'data' | 'openclaw' | 'airllm' | 'langchain' | 'obsidianclaw' | 'firecrawl' | 'stablediffusion' | 'opencode' | 'openclaude' | 'skillseekers' | 'promptlibrary' | 'deepagents' | 'quivr' | 'datacrawler' | null
 
 interface Props {
   activePanel?: SidebarPanel
@@ -133,7 +133,7 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   useEffect(() => { loadN8nStatus() }, [loadN8nStatus])
 
   // Auto-expand Servers section when a server panel is active
-  const SERVER_PANELS = ['openclaw', 'airllm', 'langchain', 'obsidianclaw', 'firecrawl', 'stablediffusion', 'opencode', 'openclaude', 'skillseekers', 'deepagents', 'quivr']
+  const SERVER_PANELS = ['openclaw', 'airllm', 'langchain', 'obsidianclaw', 'firecrawl', 'stablediffusion', 'opencode', 'openclaude', 'skillseekers', 'deepagents', 'quivr', 'datacrawler']
   useEffect(() => {
     if (SERVER_PANELS.includes(activePanel ?? '')) setServersOpen(true)
   }, [activePanel])
@@ -564,6 +564,9 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
               </Button>
               <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'quivr' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('quivr')}>
                 <Workflow className="w-3.5 h-3.5" /> Quivr
+              </Button>
+              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'datacrawler' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('datacrawler')}>
+                <Globe className="w-3.5 h-3.5" /> Data Crawler
               </Button>
             </div>
           )}

@@ -19,6 +19,7 @@ import { SkillSeekersPanel } from '../skillseekers/SkillSeekersPanel'
 import { PromptLibraryPanel } from '../promptlibrary/PromptLibraryPanel'
 import { DeepAgentsPanel } from '../deepagents/DeepAgentsPanel'
 import { QuivrPanel } from '../quivr/QuivrPanel'
+import { DataCrawlerPanel } from '../datacrawler/DataCrawlerPanel'
 import { useFileWatcher } from '../../hooks/useFileWatcher'
 import { useTour } from '../../hooks/useTour'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
@@ -43,6 +44,7 @@ const PANEL_COMPONENTS: Record<string, React.FC> = {
   promptlibrary: PromptLibraryPanel,
   deepagents:    DeepAgentsPanel,
   quivr:         QuivrPanel,
+  datacrawler:   DataCrawlerPanel,
 }
 
 export function AppLayout() {
@@ -68,7 +70,7 @@ export function AppLayout() {
   }, [workspace?.path])
 
   const PanelComponent = activePanel ? PANEL_COMPONENTS[activePanel] : null
-  const isFullScreenPanel = activePanel === 'data' || activePanel === 'openclaw' || activePanel === 'airllm' || activePanel === 'langchain' || activePanel === 'obsidianclaw' || activePanel === 'stablediffusion' || activePanel === 'opencode' || activePanel === 'openclaude' || activePanel === 'skillseekers' || activePanel === 'promptlibrary' || activePanel === 'deepagents' || activePanel === 'quivr'
+  const isFullScreenPanel = activePanel === 'data' || activePanel === 'openclaw' || activePanel === 'airllm' || activePanel === 'langchain' || activePanel === 'obsidianclaw' || activePanel === 'stablediffusion' || activePanel === 'opencode' || activePanel === 'openclaude' || activePanel === 'skillseekers' || activePanel === 'promptlibrary' || activePanel === 'deepagents' || activePanel === 'quivr' || activePanel === 'datacrawler'
 
   return (
     <div className="flex flex-col h-screen bg-[var(--color-background)]">

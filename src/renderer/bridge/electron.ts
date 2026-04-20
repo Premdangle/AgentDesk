@@ -513,6 +513,20 @@ export const bridge = {
     cancel:  () => invoke<{ ok: boolean }>(IPC.DEEPAGENTS_CANCEL),
   },
 
+  dataCrawler: {
+    status:  () => invoke<{ installed: boolean; running: boolean; port: number; version: string | null }>(IPC.CRAWLER_STATUS),
+    install: () => invoke<{ ok: boolean; error?: string }>(IPC.CRAWLER_INSTALL),
+    start:   () => invoke<{ ok: boolean }>(IPC.CRAWLER_START),
+    stop:    () => invoke<{ ok: boolean }>(IPC.CRAWLER_STOP),
+    crawl:   (p: { workspacePath: string; params: { keywords: string; sources: string[]; urls?: string[]; maxPages?: number; sameDomainOnly?: boolean; autoIngestQuivr?: boolean } }) =>
+      invoke<{ ok: boolean; job: unknown; error?: string }>(IPC.CRAWLER_CRAWL, p),
+    cancel:  () => invoke<{ ok: boolean }>(IPC.CRAWLER_CANCEL),
+    list:    (workspacePath: string) => invoke<Array<unknown>>(IPC.CRAWLER_LIST, workspacePath),
+    read:    (p: { workspacePath: string; jobId: string }) => invoke<unknown>(IPC.CRAWLER_READ, p),
+    delete:  (p: { workspacePath: string; jobId: string }) => invoke<{ ok: boolean }>(IPC.CRAWLER_DELETE, p),
+    attach:  (p: { workspacePath: string; agentName: string; jobId: string }) => invoke<{ ok: boolean; copied: number; error?: string }>(IPC.CRAWLER_ATTACH, p),
+  },
+
   quivr: {
     status:  () => invoke<{ installed: boolean; running: boolean; version: string | null; indexBuilt: boolean; ingestedFiles: number }>(IPC.QUIVR_STATUS),
     install: () => invoke<{ ok: boolean; error?: string }>(IPC.QUIVR_INSTALL),
@@ -595,5 +609,9 @@ export const bridge = {
       window.electron.on(IPC.DEEPAGENTS_LOG, listener as (...args: unknown[]) => void),
     quivrLog: (listener: (msg: string) => void) =>
       window.electron.on(IPC.QUIVR_LOG, listener as (...args: unknown[]) => void),
+    crawlerLog: (listener: (msg: string) => void) =>
+      window.electron.on(IPC.CRAWLER_LOG, listener as (...args: unknown[]) => void),
+    crawlerProgress: (listener: (p: { pagesFetched: number; total: number; currentUrl?: string }) => void) =>
+      window.electron.on(IPC.CRAWLER_PROGRESS, listener as (...args: unknown[]) => void),
   },
 }

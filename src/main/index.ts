@@ -10,6 +10,7 @@ import { stopBackend as stopN8nBackend } from './services/n8nBackend.service'
 import { stopGateway as stopOpenClawGateway } from './services/openclaw.service'
 import { cancel as cancelDeepAgents } from './services/deepagents.service'
 import { cancel as cancelQuivr } from './services/quivr.service'
+import { stop as stopDataCrawler, cancelCurrentCrawl as cancelDataCrawl } from './services/dataCrawler.service'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -71,6 +72,8 @@ app.on('before-quit', async () => {
   stopOpenClawGateway()
   cancelDeepAgents()
   cancelQuivr()
+  cancelDataCrawl()
+  stopDataCrawler()
   await terminateWorker()
 })
 

@@ -324,6 +324,20 @@ export const IPC = {
   DEEPAGENTS_CANCEL:   'deepagents:cancel',
   DEEPAGENTS_LOG:      'deepagents:log',
 
+  // Data Crawler (camofox-browser keyword crawling)
+  CRAWLER_STATUS:   'crawler:status',
+  CRAWLER_INSTALL:  'crawler:install',
+  CRAWLER_START:    'crawler:start',
+  CRAWLER_STOP:     'crawler:stop',
+  CRAWLER_CRAWL:    'crawler:crawl',
+  CRAWLER_CANCEL:   'crawler:cancel',
+  CRAWLER_LIST:     'crawler:list',
+  CRAWLER_READ:     'crawler:read',
+  CRAWLER_DELETE:   'crawler:delete',
+  CRAWLER_ATTACH:   'crawler:attach',
+  CRAWLER_LOG:      'crawler:log',
+  CRAWLER_PROGRESS: 'crawler:progress',
+
   // Quivr (RAG framework)
   QUIVR_STATUS:   'quivr:status',
   QUIVR_INSTALL:  'quivr:install',

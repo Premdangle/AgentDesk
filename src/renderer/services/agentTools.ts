@@ -233,6 +233,23 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       required: ['query'],
     },
   },
+  // ── Web crawl (camofox-browser) ─────────────────────────────────────────
+  {
+    name: 'crawl_web',
+    description: 'Crawl the web for information on given keywords. Searches Google/YouTube/Reddit (comma-separated), fetches top pages within the same domain, saves markdown under .agentdesk/crawls/<slug>/. Optionally auto-ingests into Quivr. Returns the crawl folder path and page count. Requires the Data Crawler server to be running.',
+    parameters: {
+      type: 'object',
+      properties: {
+        keywords:          { type: 'string', description: 'Search keywords (required unless direct urls are supplied)' },
+        sources:           { type: 'string', description: 'Comma-separated list: google, youtube, reddit, urls (default: google)' },
+        urls:              { type: 'string', description: 'Newline-separated URLs to crawl directly. Only used when sources includes "urls".' },
+        max_pages:         { type: 'string', description: 'Maximum pages to fetch (default: 10)' },
+        same_domain_only:  { type: 'string', description: '"true" or "false" (default: true)' },
+        auto_ingest_quivr: { type: 'string', description: '"true" or "false" (default: true)' },
+      },
+      required: ['keywords'],
+    },
+  },
   // ── Quivr semantic retrieval (FAISS index of ingested files) ───────────
   {
     name: 'quivr_search',
@@ -816,6 +833,32 @@ export async function executeTool(
           `${i + 1}. ${r.relPath}:${r.line} (score: ${r.score.toFixed(2)})\n   ${r.content}`
         ).join('\n\n')
         return { id, content: `Found ${results.length} results:\n\n${lines}`, isError: false }
+      }
+
+      // ── Web crawl ────────────────────────────────────────────────────────
+
+      case 'crawl_web': {
+        const keywords = (args['keywords'] as string ?? '').trim()
+        if (!keywords) return { id, content: 'Error: crawl_web requires "keywords"', isError: true }
+        const sourcesStr = (args['sources'] as string ?? 'google').trim()
+        const sources = sourcesStr.split(',').map((s) => s.trim()).filter(Boolean) as Array<'google'|'youtube'|'reddit'|'urls'>
+        const maxPages = args['max_pages'] ? parseInt(args['max_pages'] as string, 10) : 10
+        const sameDomainOnly  = (args['same_domain_only']  as string ?? 'true').toLowerCase() !== 'false'
+        const autoIngestQuivr = (args['auto_ingest_quivr'] as string ?? 'true').toLowerCase() !== 'false'
+        const urlsText = (args['urls'] as string ?? '').trim()
+        const urls = urlsText ? urlsText.split(/\s+/).filter((u) => /^https?:\/\//.test(u)) : undefined
+
+        const res = await (bridge as any).dataCrawler.crawl({
+          workspacePath,
+          params: { keywords, sources, urls, maxPages, sameDomainOnly, autoIngestQuivr },
+        })
+        if (!res?.ok) return { id, content: `crawl_web failed: ${res?.error ?? 'unknown (is Data Crawler running?)'}`, isError: true }
+        const job = res.job as { id: string; folder: string; pagesFetched: number; status: string }
+        return {
+          id,
+          content: `Crawl "${keywords}" ${job.status} — ${job.pagesFetched} pages saved to ${job.folder}.\nFolder id: ${job.id}. Pages are at ${job.folder}/pages/*.md. ${autoIngestQuivr ? 'Auto-ingested into Quivr (use quivr_search to retrieve).' : ''}`,
+          isError: false,
+        }
       }
 
       // ── Quivr semantic retrieval ─────────────────────────────────────────
