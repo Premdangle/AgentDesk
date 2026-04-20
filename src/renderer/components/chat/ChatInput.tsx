@@ -12,7 +12,7 @@ import { useFileStore } from '../../stores/fileStore'
 import { useVectorDbStore } from '../../stores/vectordbStore'
 import { useRagStore } from '../../stores/ragStore'
 import { useModeStore } from '../../stores/modeStore'
-import { useLocalAgentStore } from '../../stores/localAgentStore'
+import { useProjectCreatorStore } from '../../stores/projectCreatorStore'
 import { useStreamingChat } from '../../hooks/useStreamingChat'
 import type { ChatMode } from '../../types/modes'
 import { ragClient } from '../../services/ragClient'
@@ -56,7 +56,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { name: '/recall', description: 'Search agent memory', icon: BookOpen, color: 'text-purple-500', action: 'send', sendText: 'What do you remember about ' },
   { name: '/clear', description: 'Clear chat history', icon: Trash2, color: 'text-red-400', action: 'action', actionId: 'clear' },
   { name: '/sync', description: 'Sync RAG index', icon: RefreshCw, color: 'text-green-500', action: 'action', actionId: 'sync' },
-  { name: '/new', description: 'Create a new project with local agent', icon: Plus, color: 'text-emerald-500', action: 'action', actionId: 'newProject' },
+  { name: '/new', description: 'Scaffold a new project (local / OpenCode / OpenClaude / cloud)', icon: Plus, color: 'text-emerald-500', action: 'action', actionId: 'newProject' },
   { name: '/compress', description: 'Compress a context file to save tokens (caveman format)', icon: Zap, color: 'text-amber-500', action: 'send', sendText: '/compress ' },
   { name: '/design', description: 'Set active design system (e.g. /design vercel)', icon: Palette, color: 'text-teal-500', action: 'action', actionId: 'design' },
   { name: '/sd', description: 'Generate an image with Stable Diffusion', icon: ImageIcon, color: 'text-pink-500', action: 'action', actionId: 'sdQuick' },
@@ -89,7 +89,7 @@ export function ChatInput({ mode = 'chat', onContextUploaded, injectPrompt, onIn
   const { pinnedFiles, unpinFile } = useFileStore()
   const { config: vdbConfig } = useVectorDbStore()
   const { setMode } = useModeStore()
-  const { openProjectWizard } = useLocalAgentStore()
+  const openProjectWizard = useProjectCreatorStore((s) => s.openWizard)
   const { sendMessage } = useStreamingChat()
   const { workspace } = useWorkspaceStore()
   const { activeAgent } = useAgentStore()

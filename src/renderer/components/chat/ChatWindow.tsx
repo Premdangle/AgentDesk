@@ -9,7 +9,8 @@ import { ModeSelector } from './ModeSelector'
 import { ModelSelect } from './ModelSelect'
 import { LocalAgentPermission } from './LocalAgentPermission'
 import { useLocalAgentStore } from '../../stores/localAgentStore'
-import { NewProjectWizard } from '../project/NewProjectWizard'
+import { CreateProjectWizard } from '../project/CreateProjectWizard'
+import { useProjectCreatorStore } from '../../stores/projectCreatorStore'
 import { ProjectProgressPanel } from '../project/ProjectProgressPanel'
 import { ContextButton, ContextPanel } from './ContextPanel'
 import { MemoryPanel } from './MemoryPanel'
@@ -36,7 +37,7 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
   const { clearHistory, setStreaming, isStreaming } = useChatStore()
   const { mode, setMode } = useModeStore()
   const { pendingInject, clearPendingInject } = usePromptLibraryStore()
-  const { permissionGranted, selectedAgent, availableAgents, ollamaReady, grantPermission, revokePermission, selectAgent, checkOllama, showProjectWizard, closeProjectWizard } = useLocalAgentStore()
+  const { permissionGranted, selectedAgent, availableAgents, ollamaReady, grantPermission, revokePermission, selectAgent, checkOllama } = useLocalAgentStore()
   const [contextOpen, setContextOpen] = useState(false)
   const [memoryOpen, setMemoryOpen] = useState(false)
   const [terminalOpen, setTerminalOpen] = useState(false)
@@ -45,6 +46,8 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
   const [globalCtxCount, setGlobalCtxCount] = useState(0)
   const provider = activeAgent ? PROVIDER_MAP.get(activeAgent.providerId as never) : null
   const { sendMessage } = useStreamingChat()
+  const pendingDispatch = useProjectCreatorStore((s) => s.pendingDispatch)
+  const clearPendingDispatch = useProjectCreatorStore((s) => s.clearPending)
 
   // Reset stuck streaming state when ChatWindow remounts (e.g. returning from Dashboard)
   useEffect(() => {
@@ -52,6 +55,51 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
       setStreaming(false)
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Handle a pending project-scaffold dispatch from the CreateProjectWizard.
+   * The wizard created the workspace and switched to it; once THIS component
+   * re-renders with the new workspace active (and the active agent loaded),
+   * we set the appropriate mode + model and fire the scaffold prompt through
+   * the normal chat flow.
+   */
+  useEffect(() => {
+    if (!pendingDispatch) return
+    if (!workspace || workspace.path !== pendingDispatch.workspacePath) return
+    if (!activeAgent) return
+
+    const p = pendingDispatch
+    ;(async () => {
+      try {
+        // Configure the session to match the chosen backend BEFORE sending.
+        if (p.backend === 'local') {
+          const selected = availableAgents.find((a) => a.model === p.localModel)
+          if (selected) selectAgent(selected)
+          grantPermission()
+          setMode('local-agent')
+        } else if (p.backend === 'opencode') {
+          setMode('opencode')
+        } else if (p.backend === 'openclaude') {
+          setMode('openclaude')
+        } else {
+          // cloud — Agent mode with the picked cloud model
+          setMode('agent')
+          if (p.cloudModel) await handleModelChange(p.cloudModel)
+        }
+
+        // Clear the pending record FIRST so a re-render can't fire it twice.
+        clearPendingDispatch()
+
+        // Dispatch: useTools=true for cloud (Agent mode), isLocalAgent=true for local.
+        const useTools      = p.backend === 'cloud'
+        const isLocalAgent  = p.backend === 'local'
+        await sendMessage(p.prompt, [], false, useTools, false, false, isLocalAgent)
+      } catch (e) {
+        toast.error(`Scaffold failed: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    })()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDispatch, workspace?.path, activeAgent?.name])
 
   const loadContextCounts = useCallback(async () => {
     if (!workspace) { setAgentCtxCount(0); setGlobalCtxCount(0); return }
@@ -236,14 +284,8 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
         onInjectConsumed={clearPendingInject}
       />
 
-      {/* New project wizard */}
-      <NewProjectWizard
-        open={showProjectWizard}
-        onClose={closeProjectWizard}
-        onSubmit={(prompt) => {
-          sendMessage(prompt, [], false, false, false, false, true)
-        }}
-      />
+      {/* New project wizard (multi-backend) */}
+      <CreateProjectWizard />
     </div>
   )
 }

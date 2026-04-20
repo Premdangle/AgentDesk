@@ -98,6 +98,7 @@ import { useN8nStore } from '../../stores/n8nStore'
 import { bridge } from '../../bridge/electron'
 import { cn } from '../../lib/utils'
 import { useSkillSeekersStore } from '../../stores/skillSeekersStore'
+import { useProjectCreatorStore } from '../../stores/projectCreatorStore'
 
 export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'data' | 'openclaw' | 'airllm' | 'langchain' | 'obsidianclaw' | 'firecrawl' | 'stablediffusion' | 'opencode' | 'openclaude' | 'skillseekers' | 'promptlibrary' | 'deepagents' | 'quivr' | 'datacrawler' | null
 
@@ -497,6 +498,9 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
       <div className="p-2 border-t border-(--color-border) space-y-0.5">
         <Button data-tour="new-agent" variant="ghost" size="sm" className="w-full justify-start gap-2 text-xs" onClick={() => setNewAgentOpen(true)}>
           <Plus className="w-3.5 h-3.5" /> New Agent
+        </Button>
+        <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-xs" onClick={() => useProjectCreatorStore.getState().openWizard()}>
+          <FolderPlus className="w-3.5 h-3.5" /> New Project
         </Button>
         <Button data-tour="sidebar-search" variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'search' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('search')}>
           <Search className="w-3.5 h-3.5" /> Search
