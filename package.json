@@ -9,7 +9,28 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "dist": "npm run build && electron-builder",
-    "dist:mac": "npm run build && electron-builder --mac"
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:linux": "npm run build && electron-builder --linux"
+  },
+  "build": {
+    "appId": "com.agentdesk.app",
+    "productName": "AgentDesk",
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development",
+      "synopsis": "AI agent desktop workspace",
+      "description": "Turn any folder into an AI-powered workspace. Multi-provider chat, agents, memory, RAG, and pluggable local AI servers (OpenCode, OpenClaude, Quivr, Graphify, Deep Agents, Data Crawler, more)."
+    }
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.87.0",

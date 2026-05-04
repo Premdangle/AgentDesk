@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import { execSync, spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import http from 'node:http'
+import { pythonInstallHint } from '../lib/platform'
 
 const MANAGED_DIR = path.join(os.homedir(), '.agentdesk', 'servers', 'skill-seekers')
 const VENV_DIR    = path.join(MANAGED_DIR, '.venv')
@@ -44,7 +45,7 @@ function findPython(): string {
   for (const p of ['python3', 'python3.12', 'python3.11', 'python3.10', 'python']) {
     try { execSync(`which ${p}`, { stdio: 'pipe' }); return p } catch {}
   }
-  throw new Error('Python 3.10+ not found. Install with: brew install python@3.11')
+  throw new Error(pythonInstallHint())
 }
 
 function _runCmd(cmd: string, cwd: string, onLog: (m: string) => void, timeout = 300_000): Promise<void> {
