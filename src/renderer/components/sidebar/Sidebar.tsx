@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react'
-import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X, Palette, Workflow, DatabaseZap, Radio, Cpu, BookMarked, Globe, ImageIcon, Code2, Bot } from 'lucide-react'
+import { Plus, Settings, FolderOpen, Search, ListTodo, FileText, Server, Loader2, ChevronDown, ChevronRight, FilePlus, FolderPlus, BookOpen, Zap, Info, X, Palette, Workflow, DatabaseZap, Radio, Cpu, BookMarked, Globe, ImageIcon, Code2, Bot, Network } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '../ui/dialog'
 
 interface FeatureInfoData {
@@ -100,7 +100,7 @@ import { cn } from '../../lib/utils'
 import { useSkillSeekersStore } from '../../stores/skillSeekersStore'
 import { useProjectCreatorStore } from '../../stores/projectCreatorStore'
 
-export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'data' | 'openclaw' | 'airllm' | 'langchain' | 'obsidianclaw' | 'firecrawl' | 'stablediffusion' | 'opencode' | 'openclaude' | 'skillseekers' | 'promptlibrary' | 'deepagents' | 'quivr' | 'datacrawler' | null
+export type SidebarPanel = 'search' | 'tasks' | 'instructions' | 'data' | 'openclaw' | 'airllm' | 'langchain' | 'obsidianclaw' | 'firecrawl' | 'stablediffusion' | 'opencode' | 'openclaude' | 'skillseekers' | 'promptlibrary' | 'deepagents' | 'quivr' | 'datacrawler' | 'graphify' | null
 
 interface Props {
   activePanel?: SidebarPanel
@@ -134,7 +134,7 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
   useEffect(() => { loadN8nStatus() }, [loadN8nStatus])
 
   // Auto-expand Servers section when a server panel is active
-  const SERVER_PANELS = ['openclaw', 'airllm', 'langchain', 'obsidianclaw', 'firecrawl', 'stablediffusion', 'opencode', 'openclaude', 'skillseekers', 'deepagents', 'quivr', 'datacrawler']
+  const SERVER_PANELS = ['openclaw', 'airllm', 'langchain', 'obsidianclaw', 'firecrawl', 'stablediffusion', 'opencode', 'openclaude', 'skillseekers', 'deepagents', 'quivr', 'datacrawler', 'graphify']
   useEffect(() => {
     if (SERVER_PANELS.includes(activePanel ?? '')) setServersOpen(true)
   }, [activePanel])
@@ -534,45 +534,11 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
             {serversOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
           </Button>
           {serversOpen && (
-            <div className="pl-3 space-y-0.5">
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'openclaw' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('openclaw')}>
-                <Radio className="w-3.5 h-3.5" /> OpenClaw
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'airllm' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('airllm')}>
-                <Cpu className="w-3.5 h-3.5" /> AirLLM
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'langchain' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('langchain')}>
-                <Workflow className="w-3.5 h-3.5" /> LangChain
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'obsidianclaw' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('obsidianclaw')}>
-                <BookMarked className="w-3.5 h-3.5" /> ObsidianClaw
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'firecrawl' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('firecrawl')}>
-                <Globe className="w-3.5 h-3.5" /> Firecrawl
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'stablediffusion' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('stablediffusion')}>
-                <ImageIcon className="w-3.5 h-3.5" /> Stable Diffusion
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'opencode' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('opencode')}>
-                <Code2 className="w-3.5 h-3.5" /> OpenCode
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'openclaude' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('openclaude')}>
-                <Bot className="w-3.5 h-3.5" /> OpenClaude
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'skillseekers' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('skillseekers')}>
-                <BookOpen className="w-3.5 h-3.5" /> Skill Seekers
-                {ssUpdateAvailable && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 ml-auto shrink-0" />}
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'deepagents' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('deepagents')}>
-                <Bot className="w-3.5 h-3.5" /> Deep Agents
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'quivr' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('quivr')}>
-                <Workflow className="w-3.5 h-3.5" /> Quivr
-              </Button>
-              <Button variant="ghost" size="sm" className={`w-full justify-start gap-2 text-xs ${activePanel === 'datacrawler' ? 'bg-(--color-accent)' : ''}`} onClick={() => togglePanel('datacrawler')}>
-                <Globe className="w-3.5 h-3.5" /> Data Crawler
-              </Button>
-            </div>
+            <ServerCategories
+              activePanel={activePanel ?? null}
+              togglePanel={togglePanel}
+              ssUpdateAvailable={ssUpdateAvailable}
+            />
           )}
         </div>
         <Button data-tour="sidebar-settings" variant="ghost" size="sm" className="w-full justify-start gap-2 text-xs" onClick={() => setSettingsOpen(true)}>
@@ -582,6 +548,135 @@ export function Sidebar({ activePanel, onPanelChange }: Props = {}) {
 
       <NewAgentDialog open={newAgentOpen} onOpenChange={setNewAgentOpen} />
       <SettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} />
+    </div>
+  )
+}
+
+// ── Server categorization ───────────────────────────────────────────────────
+//
+// 13 server panels in a flat list felt cluttered. Group them into 4 categories
+// so the sidebar height stays bounded — only the category containing the
+// active panel is auto-expanded; everything else stays collapsed.
+
+interface ServerEntry {
+  id:    SidebarPanel
+  label: string
+  Icon:  typeof Plus
+}
+
+interface CategoryEntry {
+  id:      string
+  label:   string
+  servers: ServerEntry[]
+}
+
+const SERVER_CATEGORIES: CategoryEntry[] = [
+  {
+    id: 'coding',
+    label: 'Coding agents',
+    servers: [
+      { id: 'opencode',    label: 'OpenCode',    Icon: Code2 },
+      { id: 'openclaude',  label: 'OpenClaude',  Icon: Bot },
+      { id: 'deepagents',  label: 'Deep Agents', Icon: Bot },
+    ],
+  },
+  {
+    id: 'knowledge',
+    label: 'Knowledge & RAG',
+    servers: [
+      { id: 'quivr',         label: 'Quivr',         Icon: Workflow },
+      { id: 'graphify',      label: 'Graphify',      Icon: Network },
+      { id: 'skillseekers',  label: 'Skill Seekers', Icon: BookOpen },
+    ],
+  },
+  {
+    id: 'data',
+    label: 'Data sources',
+    servers: [
+      { id: 'datacrawler', label: 'Data Crawler', Icon: Globe },
+      { id: 'firecrawl',   label: 'Firecrawl',    Icon: Globe },
+    ],
+  },
+  {
+    id: 'frameworks',
+    label: 'Frameworks & runtimes',
+    servers: [
+      { id: 'langchain',       label: 'LangChain',        Icon: Workflow },
+      { id: 'openclaw',        label: 'OpenClaw',         Icon: Radio },
+      { id: 'obsidianclaw',    label: 'ObsidianClaw',     Icon: BookMarked },
+      { id: 'airllm',          label: 'AirLLM',           Icon: Cpu },
+      { id: 'stablediffusion', label: 'Stable Diffusion', Icon: ImageIcon },
+    ],
+  },
+]
+
+function ServerCategories({
+  activePanel,
+  togglePanel,
+  ssUpdateAvailable,
+}: {
+  activePanel:        SidebarPanel | null
+  togglePanel:        (p: SidebarPanel) => void
+  ssUpdateAvailable:  boolean
+}) {
+  const activeCategory = SERVER_CATEGORIES.find((c) =>
+    c.servers.some((s) => s.id === activePanel)
+  )?.id ?? null
+
+  const [openCats, setOpenCats] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem('sidebar_server_cats')
+      if (raw) return JSON.parse(raw) as Record<string, boolean>
+    } catch {}
+    return {}
+  })
+
+  function toggleCat(id: string) {
+    setOpenCats((prev) => {
+      const next = { ...prev, [id]: !prev[id] }
+      try { localStorage.setItem('sidebar_server_cats', JSON.stringify(next)) } catch {}
+      return next
+    })
+  }
+
+  return (
+    <div className="pl-2 space-y-0.5">
+      {SERVER_CATEGORIES.map((cat) => {
+        const isOpen     = openCats[cat.id] ?? cat.id === activeCategory
+        const hasActive  = cat.id === activeCategory
+        return (
+          <div key={cat.id}>
+            <button
+              onClick={() => toggleCat(cat.id)}
+              className="w-full flex items-center gap-1.5 px-2 py-1 rounded text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:bg-(--color-accent)/40 transition-colors"
+            >
+              {isOpen ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
+              <span className="flex-1 text-left">{cat.label}</span>
+              {hasActive && <span className="w-1 h-1 rounded-full bg-(--color-primary)" />}
+            </button>
+            {isOpen && (
+              <div className="pl-2 space-y-0.5 mt-0.5 mb-1.5">
+                {cat.servers.map((s) => {
+                  const Icon = s.Icon
+                  const showBadge = s.id === 'skillseekers' && ssUpdateAvailable
+                  return (
+                    <Button
+                      key={s.id ?? ''}
+                      variant="ghost"
+                      size="sm"
+                      className={`w-full justify-start gap-2 text-xs ${activePanel === s.id ? 'bg-(--color-accent)' : ''}`}
+                      onClick={() => togglePanel(s.id)}
+                    >
+                      <Icon className="w-3.5 h-3.5" /> {s.label}
+                      {showBadge && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 ml-auto shrink-0" />}
+                    </Button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }

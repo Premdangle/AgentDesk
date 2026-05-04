@@ -20,6 +20,7 @@ import { PromptLibraryPanel } from '../promptlibrary/PromptLibraryPanel'
 import { DeepAgentsPanel } from '../deepagents/DeepAgentsPanel'
 import { QuivrPanel } from '../quivr/QuivrPanel'
 import { DataCrawlerPanel } from '../datacrawler/DataCrawlerPanel'
+import { GraphifyPanel } from '../graphify/GraphifyPanel'
 import { useFileWatcher } from '../../hooks/useFileWatcher'
 import { useTour } from '../../hooks/useTour'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
@@ -110,6 +111,7 @@ const PANEL_COMPONENTS: Record<string, React.FC> = {
   deepagents:    DeepAgentsPanel,
   quivr:         QuivrPanel,
   datacrawler:   DataCrawlerPanel,
+  graphify:      GraphifyPanel,
 }
 
 export function AppLayout() {
@@ -129,16 +131,16 @@ export function AppLayout() {
   useEffect(() => {
     if (!workspace?.path) return
     bridge.config.get(workspace.path).then((cfg) => {
-      const saved = (cfg?.settings as Record<string, unknown> | undefined)?.theme as Theme | undefined
+      const saved = (cfg?.settings as unknown as Record<string, unknown> | undefined)?.theme as Theme | undefined
       if (saved) applyTheme(saved)
     }).catch(() => {})
   }, [workspace?.path])
 
   const PanelComponent = activePanel ? PANEL_COMPONENTS[activePanel] : null
-  const isFullScreenPanel = activePanel === 'data' || activePanel === 'openclaw' || activePanel === 'airllm' || activePanel === 'langchain' || activePanel === 'obsidianclaw' || activePanel === 'stablediffusion' || activePanel === 'opencode' || activePanel === 'openclaude' || activePanel === 'skillseekers' || activePanel === 'promptlibrary' || activePanel === 'deepagents' || activePanel === 'quivr' || activePanel === 'datacrawler'
+  const isFullScreenPanel = activePanel === 'data' || activePanel === 'openclaw' || activePanel === 'airllm' || activePanel === 'langchain' || activePanel === 'obsidianclaw' || activePanel === 'stablediffusion' || activePanel === 'opencode' || activePanel === 'openclaude' || activePanel === 'skillseekers' || activePanel === 'promptlibrary' || activePanel === 'deepagents' || activePanel === 'quivr' || activePanel === 'datacrawler' || activePanel === 'graphify'
 
   return (
-    <div className="flex flex-col h-screen bg-[var(--color-background)]">
+    <div className="flex flex-col h-screen bg-(--color-background)">
       <TitleBar />
       <div className="flex flex-1 overflow-hidden">
         {/* Left: Sidebar with agents + file tree */}
@@ -153,7 +155,7 @@ export function AppLayout() {
 
         {/* Side panel (Search / Tasks / Instructions) */}
         {!isFullScreenPanel && PanelComponent && (
-          <div className="w-72 shrink-0 border-r border-[var(--color-border)] overflow-hidden">
+          <div className="w-72 shrink-0 border-r border-(--color-border) overflow-hidden">
             <PanelComponent />
           </div>
         )}
@@ -167,7 +169,7 @@ export function AppLayout() {
 
         {/* Chat — always visible, shares space with editor */}
         {!isFullScreenPanel && (
-          <div className={selectedFile ? 'w-[40%] shrink-0 overflow-hidden min-w-[300px]' : 'flex-1 overflow-hidden min-w-[280px]'}>
+          <div className={selectedFile ? 'w-[40%] shrink-0 overflow-hidden min-w-75' : 'flex-1 overflow-hidden min-w-70'}>
             <ChatWindow onToggleFiles={() => {}} showFiles={false} />
           </div>
         )}

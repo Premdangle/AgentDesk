@@ -513,6 +513,17 @@ export const bridge = {
     cancel:  () => invoke<{ ok: boolean }>(IPC.DEEPAGENTS_CANCEL),
   },
 
+  graphify: {
+    status:  () => invoke<{ installed: boolean; running: boolean; version: string | null }>(IPC.GRAPHIFY_STATUS),
+    install: () => invoke<{ ok: boolean; error?: string }>(IPC.GRAPHIFY_INSTALL),
+    build:   (projectPath: string) => invoke<{ ok: boolean; outDir: string; error?: string }>(IPC.GRAPHIFY_BUILD, projectPath),
+    query:   (p: { projectPath: string; query: string }) => invoke<{ ok: boolean; result?: string; error?: string }>(IPC.GRAPHIFY_QUERY, p),
+    explain: (p: { projectPath: string; target: string }) => invoke<{ ok: boolean; result?: string; error?: string }>(IPC.GRAPHIFY_EXPLAIN, p),
+    report:  (projectPath: string) => invoke<{ exists: boolean; content: string; outDir: string }>(IPC.GRAPHIFY_REPORT, projectPath),
+    open:    (projectPath: string) => invoke<{ ok: boolean; error?: string }>(IPC.GRAPHIFY_OPEN, projectPath),
+    cancel:  () => invoke<{ ok: boolean }>(IPC.GRAPHIFY_CANCEL),
+  },
+
   dataCrawler: {
     status:  () => invoke<{ installed: boolean; running: boolean; port: number; version: string | null }>(IPC.CRAWLER_STATUS),
     install: () => invoke<{ ok: boolean; error?: string }>(IPC.CRAWLER_INSTALL),
@@ -613,5 +624,7 @@ export const bridge = {
       window.electron.on(IPC.CRAWLER_LOG, listener as (...args: unknown[]) => void),
     crawlerProgress: (listener: (p: { pagesFetched: number; total: number; currentUrl?: string }) => void) =>
       window.electron.on(IPC.CRAWLER_PROGRESS, listener as (...args: unknown[]) => void),
+    graphifyLog: (listener: (msg: string) => void) =>
+      window.electron.on(IPC.GRAPHIFY_LOG, listener as (...args: unknown[]) => void),
   },
 }

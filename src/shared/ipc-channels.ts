@@ -338,6 +338,17 @@ export const IPC = {
   CRAWLER_LOG:      'crawler:log',
   CRAWLER_PROGRESS: 'crawler:progress',
 
+  // Graphify (knowledge graph for codebases)
+  GRAPHIFY_STATUS:   'graphify:status',
+  GRAPHIFY_INSTALL:  'graphify:install',
+  GRAPHIFY_BUILD:    'graphify:build',
+  GRAPHIFY_QUERY:    'graphify:query',
+  GRAPHIFY_EXPLAIN:  'graphify:explain',
+  GRAPHIFY_REPORT:   'graphify:report',
+  GRAPHIFY_OPEN:     'graphify:open',
+  GRAPHIFY_CANCEL:   'graphify:cancel',
+  GRAPHIFY_LOG:      'graphify:log',
+
   // Quivr (RAG framework)
   QUIVR_STATUS:   'quivr:status',
   QUIVR_INSTALL:  'quivr:install',

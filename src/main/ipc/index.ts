@@ -34,6 +34,7 @@ import { registerSkillSeekersIpc } from './skillseekers.ipc'
 import { registerDeepAgentsIpc } from './deepagents.ipc'
 import { registerQuivrIpc } from './quivr.ipc'
 import { registerDataCrawlerIpc } from './dataCrawler.ipc'
+import { registerGraphifyIpc } from './graphify.ipc'
 
 export function registerAllIpc(win: BrowserWindow): void {
   registerWorkspaceIpc(win)
@@ -71,4 +72,5 @@ export function registerAllIpc(win: BrowserWindow): void {
   registerDeepAgentsIpc(win)
   registerQuivrIpc(win)
   registerDataCrawlerIpc(win)
+  registerGraphifyIpc(win)
 }

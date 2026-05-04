@@ -250,6 +250,37 @@ export const WORKSPACE_TOOLS: ToolDef[] = [
       required: ['keywords'],
     },
   },
+  // ── Graphify knowledge graph ────────────────────────────────────────────
+  {
+    name: 'graphify_build',
+    description: 'Build a Graphify knowledge graph for the current workspace. Outputs to <workspace>/graphify-out/ — graph.html (interactive), graph.json (queryable), GRAPH_REPORT.md (audit). Uses Tree-sitter ASTs + LLM semantic extraction. Requires Graphify to be installed.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'graphify_query',
+    description: 'Query an existing Graphify knowledge graph for the current workspace. Use natural language to ask about code structure, design intent, cross-cutting concerns, or how a feature is implemented. Requires graphify_build to have run first.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Natural-language question about the codebase' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'graphify_explain',
+    description: 'Explain a specific node (file, class, function, concept) in the Graphify knowledge graph. Returns its connections, role in the system, and surrounding context.',
+    parameters: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', description: 'Node identifier — e.g. a function name, class, or file path' },
+      },
+      required: ['target'],
+    },
+  },
   // ── Quivr semantic retrieval (FAISS index of ingested files) ───────────
   {
     name: 'quivr_search',
@@ -859,6 +890,30 @@ export async function executeTool(
           content: `Crawl "${keywords}" ${job.status} — ${job.pagesFetched} pages saved to ${job.folder}.\nFolder id: ${job.id}. Pages are at ${job.folder}/pages/*.md. ${autoIngestQuivr ? 'Auto-ingested into Quivr (use quivr_search to retrieve).' : ''}`,
           isError: false,
         }
+      }
+
+      // ── Graphify knowledge graph ────────────────────────────────────────
+
+      case 'graphify_build': {
+        const res = await (bridge as any).graphify.build(workspacePath)
+        if (!res?.ok) return { id, content: `graphify_build failed: ${res?.error ?? 'unknown'}`, isError: true }
+        return { id, content: `Graph built. Outputs at ${res.outDir} — open graph.html for the interactive view, GRAPH_REPORT.md for the audit, graph.json for queries. Run graphify_query to ask questions about the codebase.`, isError: false }
+      }
+
+      case 'graphify_query': {
+        const q = (args['query'] as string ?? '').trim()
+        if (!q) return { id, content: 'Error: graphify_query requires a "query" argument', isError: true }
+        const res = await (bridge as any).graphify.query({ projectPath: workspacePath, query: q })
+        if (!res?.ok) return { id, content: `graphify_query failed: ${res?.error ?? 'unknown'}`, isError: true }
+        return { id, content: res.result || '(empty result)', isError: false }
+      }
+
+      case 'graphify_explain': {
+        const target = (args['target'] as string ?? '').trim()
+        if (!target) return { id, content: 'Error: graphify_explain requires a "target" argument', isError: true }
+        const res = await (bridge as any).graphify.explain({ projectPath: workspacePath, target })
+        if (!res?.ok) return { id, content: `graphify_explain failed: ${res?.error ?? 'unknown'}`, isError: true }
+        return { id, content: res.result || '(empty result)', isError: false }
       }
 
       // ── Quivr semantic retrieval ─────────────────────────────────────────

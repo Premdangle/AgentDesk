@@ -11,6 +11,7 @@ import { stopGateway as stopOpenClawGateway } from './services/openclaw.service'
 import { cancel as cancelDeepAgents } from './services/deepagents.service'
 import { cancel as cancelQuivr } from './services/quivr.service'
 import { stop as stopDataCrawler, cancelCurrentCrawl as cancelDataCrawl } from './services/dataCrawler.service'
+import { cancel as cancelGraphify } from './services/graphify.service'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -74,6 +75,7 @@ app.on('before-quit', async () => {
   cancelQuivr()
   cancelDataCrawl()
   stopDataCrawler()
+  cancelGraphify()
   await terminateWorker()
 })
 
