@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Wand2, ChevronDown, ChevronUp, Loader2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../ui/dialog'
 import { Button } from '../ui/button'
@@ -32,7 +32,17 @@ export function NewAgentDialog({ open, onOpenChange }: Props) {
   const [isOptimizing, setIsOptimizing] = useState(false)
   const [optimizeError, setOptimizeError] = useState<string | null>(null)
 
-  const selectedProvider = modelValue ? PROVIDERS.find((p) => p.models.some((m) => m.id === modelValue)) : null
+  const DEFAULT_MODEL = 'claude-sonnet-4-6'
+  const DEFAULT_PROVIDER_ID: ProviderId = 'anthropic'
+
+  // Pre-select a default model so Create is never blocked for users without keys
+  useEffect(() => {
+    if (!modelValue) setModelValue(DEFAULT_MODEL)
+  }, [])
+
+  const selectedProvider = modelValue
+    ? (PROVIDERS.find((p) => p.models.some((m) => m.id === modelValue)) ?? PROVIDERS.find((p) => p.id === DEFAULT_PROVIDER_ID)!)
+    : PROVIDERS.find((p) => p.id === DEFAULT_PROVIDER_ID)!
 
   function applyTemplate(templateId: string) {
     const t = PROMPT_TEMPLATES.find((t) => t.id === templateId)
@@ -94,15 +104,16 @@ ${systemPrompt}`
   }
 
   async function handleCreate() {
-    if (!workspace || !displayName.trim() || !modelValue) return
+    if (!workspace || !displayName.trim()) return
     setIsCreating(true)
+    const model = modelValue || DEFAULT_MODEL
     try {
       const agent = await createAgent({
         workspacePath: workspace.path,
         displayName: displayName.trim(),
         systemPrompt: systemPrompt.trim() || 'You are a helpful AI assistant.',
-        providerId: selectedProvider!.id,
-        modelId: modelValue,
+        providerId: selectedProvider?.id ?? DEFAULT_PROVIDER_ID,
+        modelId: model,
       })
       useChatStore.setState({ messages: [] })
       setActiveAgent(agent)
@@ -198,7 +209,7 @@ ${systemPrompt}`
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={handleCreate} disabled={!displayName.trim() || !modelValue || isCreating}>
+          <Button onClick={handleCreate} disabled={!displayName.trim() || isCreating}>
             {isCreating ? 'Creating...' : 'Create Agent'}
           </Button>
         </DialogFooter>

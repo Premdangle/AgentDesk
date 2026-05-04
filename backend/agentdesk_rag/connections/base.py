@@ -1,8 +1,8 @@
 """Abstract VectorStore protocol."""
 
-from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from typing import List, Optional
 
 
 @dataclass
@@ -29,7 +29,7 @@ class UpsertResult:
 @dataclass
 class TestResult:
     ok: bool
-    error: str | None = None
+    error: Optional[str] = None
 
 
 class VectorStore(ABC):

@@ -25,7 +25,72 @@ import { useTour } from '../../hooks/useTour'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useFileStore } from '../../stores/fileStore'
 import { useSettingsStore, type Theme } from '../../stores/settingsStore'
+import { useRagStore } from '../../stores/ragStore'
 import { bridge } from '../../bridge/electron'
+import { Loader2, X, Database } from 'lucide-react'
+import { cn } from '../../lib/utils'
+
+function ChromaInstallToast() {
+  const { chromaInstalling, chromaLog } = useRagStore()
+  const [collapsed, setCollapsed] = useState(false)
+
+  if (!chromaInstalling && chromaLog.length === 0) return null
+
+  const lastLine = chromaLog[chromaLog.length - 1] ?? ''
+  const done = !chromaInstalling
+
+  return (
+    <div className="fixed bottom-4 right-4 z-50 w-72 rounded-xl border shadow-xl bg-(--color-card) border-(--color-border) transition-all duration-200">
+      {/* Header */}
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-(--color-border)">
+        {chromaInstalling
+          ? <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-500 shrink-0" />
+          : <Database className="w-3.5 h-3.5 text-green-500 shrink-0" />}
+        <span className="text-xs font-medium flex-1">
+          {chromaInstalling ? 'Installing ChromaDB…' : 'ChromaDB installed'}
+        </span>
+        <button
+          onClick={() => setCollapsed((v) => !v)}
+          className="text-[10px] text-muted-foreground hover:text-(--color-foreground) px-1"
+        >
+          {collapsed ? '▲' : '▼'}
+        </button>
+        {done && (
+          <button
+            onClick={() => useRagStore.setState({ chromaLog: [] })}
+            className="text-muted-foreground hover:text-(--color-foreground)"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        )}
+      </div>
+
+      {/* Log */}
+      {!collapsed && (
+        <div className="px-3 py-2 space-y-1 max-h-36 overflow-y-auto">
+          {chromaLog.length === 0
+            ? <p className="text-[10px] text-muted-foreground">Starting…</p>
+            : chromaLog.slice(-30).map((line, i) => (
+              <p key={i} className={cn(
+                'text-[10px] font-mono leading-snug',
+                line.startsWith('✓') ? 'text-green-500' :
+                line.startsWith('❌') ? 'text-red-500' :
+                'text-muted-foreground'
+              )}>{line}</p>
+            ))
+          }
+        </div>
+      )}
+
+      {/* Collapsed summary */}
+      {collapsed && lastLine && (
+        <div className="px-3 py-1.5">
+          <p className="text-[10px] font-mono text-muted-foreground truncate">{lastLine}</p>
+        </div>
+      )}
+    </div>
+  )
+}
 
 const PANEL_COMPONENTS: Record<string, React.FC> = {
   search: SearchPanel,
@@ -107,6 +172,7 @@ export function AppLayout() {
           </div>
         )}
       </div>
+      <ChromaInstallToast />
     </div>
   )
 }

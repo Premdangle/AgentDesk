@@ -15,7 +15,7 @@ No test runner or linter is configured. Manual testing only.
 
 ## What This Is
 
-AgentDesk is a macOS Electron 34 desktop app that turns any folder into an AI-powered workspace. Users create agents tied to a folder; agents can read/write files, run git commands, search codebases, execute terminal commands, scrape URLs, analyze data, and chat with full workspace context via 5 AI providers (Anthropic, OpenAI, Gemini, Mistral, Groq). Includes persistent memory, reasoning mode, background task execution, scheduled automation, file watcher triggers, custom tools, a plugin system, team collaboration, and usage tracking. All data lives in `.agentdesk/` inside the user's workspace folder.
+AgentDesk is a macOS Electron 34 desktop app that turns any folder into an AI-powered workspace. Users create agents tied to a folder; agents can read/write files, run git commands, search codebases, execute terminal commands, scrape URLs, analyze data, and chat with full workspace context via 6 AI providers (Anthropic, OpenAI, Gemini, Mistral, Groq, Ollama). Includes persistent memory, reasoning mode, background task execution, scheduled automation, file watcher triggers, custom tools, a plugin system, team collaboration, and usage tracking. All data lives in `.agentdesk/` inside the user's workspace folder.
 
 ## Architecture: Three Electron Processes
 
@@ -58,7 +58,11 @@ Anthropic SDK requires `dangerouslyAllowBrowser: true` since Electron renderer l
 - **Plan**: Same as chat but injects `PLAN_SYSTEM_PROMPT`, AI outputs markdown checkboxes, parsed by `parsePlanFromText()`. User approves/rejects/skips steps, then "Execute Plan" switches to agent mode.
 - **Agent**: Non-streaming API calls with tool use, loops up to 15 rounds. Safe tools run in parallel via `Promise.all()`; permission-requiring tools (`run_terminal`, `delete_file`) run sequentially with user approval.
 
-Core logic is in `src/renderer/hooks/useStreamingChat.ts`. Mode type is `ChatMode = 'chat' | 'reason' | 'plan' | 'agent'` in `src/renderer/types/modes.ts`.
+Core logic is in `src/renderer/hooks/useStreamingChat.ts`. Mode type is `ChatMode = 'chat' | 'reason' | 'plan' | 'agent' | 'local-agent' | 'tdd' | 'debug' | 'opencode' | 'openclaude'` in `src/renderer/types/modes.ts`.
+
+Routing order in `useStreamingChat.ts` (first match wins): OpenClaude (`mode === 'openclaude' || modelId.startsWith('openclaude/')`) → OpenCode → tool-calling path (agent/plan/local-agent/tdd/debug) → plain streaming. Each opaque backend uses the same `mode === 'X' || modelId.startsWith('X/')` pattern.
+
+`AgentMessage.streamingStatus?: string` — live heartbeat for opaque backends (OpenClaude, OpenCode). Set via `updateMessage(id, { streamingStatus: … })`, rendered by `MessageBubble.tsx` as elapsed-time text next to the streaming indicator.
 
 ## Agent Tools (18 built-in + custom)
 
@@ -215,6 +219,33 @@ Twelve Zustand stores in `src/renderer/stores/`: workspace, agent, chat, file, s
   plugins/
     {name}/                 # installed plugins with agentdesk-plugin.json manifests
 ```
+
+## AI Provider System — Providers
+
+Six providers in `src/renderer/providers/`: `anthropic.ts`, `openai.ts`, `gemini.ts`, `mistral.ts`, `groq.ts`, `ollama.ts` (local/offline, no API key). All implement `ProviderAdapter` and are registered in `registry.ts`.
+
+## Extended Integrations
+
+Beyond the core services, the main process includes optional integration modules. Each follows the same IPC pattern (`.ipc.ts` handler + `.service.ts` logic):
+
+| Domain | Purpose |
+| --- | --- |
+| `airllm` | Local LLM inference via AirLLM |
+| `dataCrawler` | Web crawling for workspace data ingestion |
+| `deepagents` | Multi-agent orchestration |
+| `designSystems` | Design token / component system tooling |
+| `langchain` | LangChain-based chain execution |
+| `n8n` | n8n workflow backend integration |
+| `obsidianclaw` / `openclaw` | Obsidian vault + OpenClaw integrations |
+| `openclaude` | OpenClaude streaming support |
+| `opencode` | OpenCode chat integration |
+| `pythonEnv` | Managed Python environment for ML tasks |
+| `quivr` | Quivr semantic search / context retrieval |
+| `skills` / `skillseekers` | Skill registry and discovery |
+| `stablediffusion` | Local Stable Diffusion image generation |
+| `training` | Fine-tuning / model training workflows |
+| `export` | Workspace data export |
+| `collaboration` | Real-time collaboration (extends sync service) |
 
 ## Detailed Docs
 

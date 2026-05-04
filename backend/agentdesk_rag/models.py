@@ -1,7 +1,6 @@
 """Pydantic request/response models for all API endpoints."""
 
-from __future__ import annotations
-from typing import Any
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -27,12 +26,12 @@ class ConnectionInfo(BaseModel):
     enabled: bool
     status: str = "unknown"  # connected, disconnected, error
     chunk_count: int = 0
-    error: str | None = None
+    error: Optional[str] = None
 
 
 class TestResult(BaseModel):
     ok: bool
-    error: str | None = None
+    error: Optional[str] = None
 
 
 # ── Search ───────────────────────────────────────────────────────────────────
@@ -41,7 +40,7 @@ class SearchRequest(BaseModel):
     query: str
     workspace_path: str
     top_k: int = 10
-    connection_ids: list[str] | None = None
+    connection_ids: Optional[List[str]] = None
     semantic_weight: float = 0.7
     keyword_weight: float = 0.3
     min_score: float = 0.0
@@ -51,13 +50,13 @@ class SearchResultItem(BaseModel):
     id: str
     content: str
     score: float
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
     source_connection: str = ""
     source_provider: str = ""
 
 
 class SearchResponse(BaseModel):
-    results: list[SearchResultItem]
+    results: List[SearchResultItem]
     query_embedding_ms: float = 0
     search_ms: float = 0
     total_results: int = 0
@@ -83,7 +82,7 @@ class SyncResult(BaseModel):
 
 
 class IndexStatus(BaseModel):
-    last_sync: float | None = None
+    last_sync: Optional[float] = None
     total_files: int = 0
     total_chunks: int = 0
     embedding_provider: str = ""

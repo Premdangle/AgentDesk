@@ -30,6 +30,8 @@ const RAG_DEPS = [
   'httpx>=0.27.0',
   'pydantic>=2.0',
   'numpy>=1.26.0',
+  'eval_type_backport>=0.2.0',
+  'python-multipart>=0.0.9',
 ]
 
 const MAX_RESTARTS = 3

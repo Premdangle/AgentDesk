@@ -1,10 +1,10 @@
 """BM25 keyword search index."""
 
-from __future__ import annotations
 import json
 import re
 from pathlib import Path
 from dataclasses import dataclass
+from typing import Optional
 
 from rank_bm25 import BM25Okapi
 
@@ -26,7 +26,7 @@ class BM25Index:
     def __init__(self):
         self._corpus: list[list[str]] = []  # tokenized docs
         self._docs: list[dict] = []  # metadata for each doc
-        self._bm25: BM25Okapi | None = None
+        self._bm25: Optional[BM25Okapi] = None
 
     def build(self, documents: list[dict]) -> None:
         """Build BM25 index from documents. Each doc: {id, content, metadata}."""

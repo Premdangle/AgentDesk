@@ -1,10 +1,10 @@
 """ConnectionManager — registry of multiple simultaneous vector DB connections."""
 
-from __future__ import annotations
 import asyncio
 import json
 import uuid
 from pathlib import Path
+from typing import Dict, List, Optional
 
 from ..config import AppConfig
 from .base import VectorStore, DocumentChunk, SearchResult, UpsertResult, TestResult
@@ -56,7 +56,7 @@ class ConnectionManager:
     def list_connections(self) -> list[dict]:
         return list(self._configs.values())
 
-    def get_store(self, conn_id: str) -> VectorStore | None:
+    def get_store(self, conn_id: str) -> Optional[VectorStore]:
         return self._stores.get(conn_id)
 
     def get_enabled_stores(self) -> list[tuple[str, VectorStore]]:
@@ -98,7 +98,7 @@ class ConnectionManager:
     # ── Multi-DB operations ──────────────────────────────────────────────
 
     async def search_all(
-        self, embedding: list[float], top_k: int, connection_ids: list[str] | None = None
+        self, embedding: List[float], top_k: int, connection_ids: Optional[List[str]] = None
     ) -> list[SearchResult]:
         """Fan out search to all enabled stores, merge and deduplicate."""
         stores = self.get_enabled_stores()

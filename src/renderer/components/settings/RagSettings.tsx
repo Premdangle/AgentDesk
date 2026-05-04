@@ -101,7 +101,8 @@ export function RagSettings() {
   const {
     config, isReady, isStarting, port, liveConnections, preflight,
     embeddingProvider, totalFiles, totalChunks, isSyncing,
-    loadConfig, saveConfig, checkPreflight, start, stop,
+    chromaInstalling, chromaLog,
+    loadConfig, saveConfig, checkPreflight, start, stop, installChromaDb,
     addConnection, removeConnection, updateConnection, syncWorkspace,
   } = useRagStore()
 
@@ -115,10 +116,8 @@ export function RagSettings() {
   const [pythonInstalling, setPythonInstalling] = useState(false)
   const [pythonInstallLog, setPythonInstallLog] = useState('')
 
-  // ChromaDB install state
+  // ChromaDB install state (chromaInstalling + chromaLog live in ragStore)
   const [showChromaConfirm, setShowChromaConfirm] = useState(false)
-  const [chromaInstalling, setChromaInstalling] = useState(false)
-  const [chromaLog, setChromaLog] = useState<string[]>([])
   const chromaLogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -126,6 +125,10 @@ export function RagSettings() {
   }, [workspace, loadConfig, checkPreflight])
 
   useEffect(() => { setLocalPort(String(config.port || 0)) }, [config.port])
+
+  useEffect(() => {
+    if (chromaLogRef.current) chromaLogRef.current.scrollTop = chromaLogRef.current.scrollHeight
+  }, [chromaLog])
 
   const liveMap = new Map(liveConnections.map((c) => [c.name, c]))
 
@@ -182,23 +185,9 @@ export function RagSettings() {
     setPythonInstalling(false)
   }
 
-  async function handleInstallChromaDb() {
+  function handleInstallChromaDb() {
     setShowChromaConfirm(false)
-    setChromaInstalling(true)
-    setChromaLog([])
-
-    const unsub = bridge.on.chromaDbInstallProgress((msg: string) => {
-      setChromaLog((prev) => [...prev, msg])
-      if (chromaLogRef.current) chromaLogRef.current.scrollTop = chromaLogRef.current.scrollHeight
-    })
-
-    try {
-      await bridge.rag.installChromaDb()
-      await checkPreflight()
-    } finally {
-      setChromaInstalling(false)
-      if (typeof unsub === 'function') unsub()
-    }
+    installChromaDb()
   }
 
   async function handleToggle() {
@@ -315,6 +304,11 @@ export function RagSettings() {
               {!(preflight as { chromadbInstalled?: boolean }).chromadbInstalled && !chromaInstalling && preflight.pythonFound && (
                 <Button size="sm" onClick={() => setShowChromaConfirm(true)} className="h-6 text-[10px] px-2 gap-1 bg-orange-500 hover:bg-orange-600 text-white border-0">
                   <Download className="w-2.5 h-2.5" /> Install ChromaDB
+                </Button>
+              )}
+              {(preflight as { chromadbInstalled?: boolean }).chromadbInstalled && !chromaInstalling && (
+                <Button size="sm" variant="ghost" onClick={handleInstallChromaDb} className="h-6 text-[10px] px-2 gap-1 text-muted-foreground">
+                  <RefreshCw className="w-2.5 h-2.5" /> Repair
                 </Button>
               )}
               {chromaInstalling && <span className="flex items-center gap-1 text-blue-500 text-[10px]"><Loader2 className="w-3 h-3 animate-spin" /> Installing…</span>}

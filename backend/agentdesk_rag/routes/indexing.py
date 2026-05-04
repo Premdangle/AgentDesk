@@ -1,5 +1,6 @@
 """Indexing endpoints — sync, file changes, status."""
 
+from typing import Optional
 from fastapi import APIRouter, Request
 
 from ..models import SyncRequest, SyncResult, FileChangedRequest, IndexStatus
@@ -8,7 +9,7 @@ from ..indexing.indexer import Indexer
 router = APIRouter(tags=["indexing"])
 
 # Lazy indexer creation (needs app state)
-_indexer: Indexer | None = None
+_indexer: Optional[Indexer] = None
 
 
 def _get_indexer(request: Request) -> Indexer:

@@ -1,7 +1,7 @@
 """Hybrid search: BM25 keyword + semantic vector search with RRF merge."""
 
-from __future__ import annotations
 import time
+from typing import List, Optional
 
 from ..connections.base import SearchResult
 from ..connections.manager import ConnectionManager
@@ -20,7 +20,7 @@ async def hybrid_search(
     top_k: int = 10,
     semantic_weight: float = 0.7,
     keyword_weight: float = 0.3,
-    connection_ids: list[str] | None = None,
+    connection_ids: Optional[List[str]] = None,
 ) -> tuple[list[SearchResult], float, float]:
     """
     Perform hybrid search combining semantic vector search with BM25 keyword search.

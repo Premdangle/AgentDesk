@@ -73,11 +73,16 @@ interface RagState {
   isSyncing: boolean
   preflight: PreflightStatus | null
 
+  // ChromaDB install — persisted in store so panel close doesn't lose progress
+  chromaInstalling: boolean
+  chromaLog: string[]
+
   loadConfig: (workspacePath: string) => Promise<void>
   saveConfig: (workspacePath: string, config: RagConfig) => Promise<void>
   checkPreflight: () => Promise<void>
   start: (workspacePath: string) => Promise<void>
   stop: () => Promise<void>
+  installChromaDb: () => Promise<void>
 
   // Connection config CRUD — works offline, persisted to workspace config
   addConnection: (workspacePath: string, conn: Omit<RagConnectionConfig, 'id'>) => Promise<void>
@@ -89,6 +94,15 @@ interface RagState {
   search: (workspacePath: string, query: string) => Promise<SearchResult[]>
   syncWorkspace: (workspacePath: string) => Promise<void>
   loadStatus: () => Promise<void>
+}
+
+// Register the progress listener once at module load so it survives panel unmounts
+let _chromaProgressUnsub: (() => void) | null = null
+function ensureChromaProgressListener() {
+  if (_chromaProgressUnsub) return
+  _chromaProgressUnsub = bridge.on.chromaDbInstallProgress((msg: string) => {
+    useRagStore.setState((s) => ({ chromaLog: [...s.chromaLog, msg] }))
+  })
 }
 
 export const useRagStore = create<RagState>((set, get) => ({
@@ -103,6 +117,8 @@ export const useRagStore = create<RagState>((set, get) => ({
   totalChunks: 0,
   isSyncing: false,
   preflight: null,
+  chromaInstalling: false,
+  chromaLog: [],
 
   // ── Config persistence (per-workspace) ────────────────────────────────
 
@@ -228,6 +244,18 @@ export const useRagStore = create<RagState>((set, get) => ({
     try { await bridge.rag.stop() } catch { /* ok */ }
     ragClient.setBaseUrl(null)
     set({ isReady: false, port: null, liveConnections: [], totalFiles: 0, totalChunks: 0 })
+  },
+
+  installChromaDb: async () => {
+    if (get().chromaInstalling) return
+    ensureChromaProgressListener()
+    set({ chromaInstalling: true, chromaLog: [] })
+    try {
+      await bridge.rag.installChromaDb()
+      await get().checkPreflight()
+    } finally {
+      set({ chromaInstalling: false })
+    }
   },
 
   // ── Live operations (backend must be running) ─────────────────────────

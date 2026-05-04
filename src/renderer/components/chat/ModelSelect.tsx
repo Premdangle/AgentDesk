@@ -52,17 +52,6 @@ export function ModelSelect({ value, onChange, compact }: Props) {
     PROVIDERS.filter((p) => p.id !== 'ollama' && !apiKeyStatus[p.id]),
   [apiKeyStatus])
 
-  const hasAny = availableProviders.length > 0 || ollamaReady
-
-  if (!hasAny) {
-    return (
-      <div className="flex items-center gap-1.5 px-2 py-1 text-xs text-[var(--color-muted-foreground)] border border-dashed border-[var(--color-border)] rounded-md">
-        <KeyRound className="w-3 h-3" />
-        No API keys or Ollama — add in Settings
-      </div>
-    )
-  }
-
   // Icon + accent color for the currently-selected model, shown in the trigger.
   const triggerLogo = useMemo(() => {
     if (value.startsWith('openclaude/')) return { Icon: Bot,  cls: 'text-fuchsia-500' }
@@ -90,6 +79,14 @@ export function ModelSelect({ value, onChange, compact }: Props) {
         <SelectValue placeholder="Select a model..." />
       </SelectTrigger>
       <SelectContent align="end">
+        {/* No keys + no Ollama hint */}
+        {availableProviders.length === 0 && !ollamaReady && (
+          <div className="flex items-center gap-1.5 px-2 py-1.5 text-[11px] text-muted-foreground border-b border-(--color-border)">
+            <KeyRound className="w-3 h-3 shrink-0" />
+            Add an API key in Settings to use cloud models
+          </div>
+        )}
+
         {/* Ollama local models — shown first when available */}
         {ollamaReady && ollamaModels.length > 0 && (
           <SelectGroup>
