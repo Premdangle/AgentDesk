@@ -16,6 +16,10 @@ export function registerConfigIpc(): void {
     return configService.getApiKey(workspacePath, providerId)
   })
 
+  ipcMain.handle(IPC.CONFIG_REMOVE_KEY, (_e, { workspacePath, providerId }: { workspacePath: string; providerId: string }) => {
+    configService.removeApiKey(workspacePath, providerId)
+  })
+
   ipcMain.handle(IPC.CONFIG_SET_SETTING, (_e, { workspacePath, key, value }: { workspacePath: string; key: string; value: unknown }) => {
     configService.setSetting(workspacePath, key, value)
   })

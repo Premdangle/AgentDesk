@@ -2,7 +2,7 @@ import { useState, useEffect, type ElementType, Component, type ReactNode, type 
 import { Dialog, DialogContent, DialogClose, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
-import { Eye, EyeOff, ExternalLink, Shield, ShieldOff, ShieldCheck, Info, KeyRound, Database, Bot, Palette, Sparkles, X, Zap, Workflow } from 'lucide-react'
+import { Eye, EyeOff, ExternalLink, Shield, ShieldOff, ShieldCheck, Info, KeyRound, Database, Bot, Palette, Sparkles, X, Zap, Workflow, Trash2 } from 'lucide-react'
 import { PROVIDERS } from '../../constants/providers'
 import { useSettingsStore, type Theme } from '../../stores/settingsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
@@ -494,7 +494,7 @@ function TrainingDataPanel({ stats, onClear, workspacePath }: {
 
 export function SettingsSheet({ open, onOpenChange }: Props) {
   const { workspace } = useWorkspaceStore()
-  const { apiKeyStatus, setApiKey, getDecryptedKey, theme, setTheme } = useSettingsStore()
+  const { apiKeyStatus, setApiKey, removeApiKey, getDecryptedKey, theme, setTheme } = useSettingsStore()
   const [tab, setTab] = useState<Tab>('keys')
   const [trainingEnabled, setTrainingEnabled] = useState(false)
   const [trainingStats, setTrainingStats] = useState<{ totalExamples: number; totalSizeBytes: number } | null>(null)
@@ -616,6 +616,7 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
                   hasKey={!!apiKeyStatus[provider.id]}
                   workspacePath={workspace?.path ?? null}
                   setApiKey={setApiKey}
+                  removeApiKey={removeApiKey}
                   getDecryptedKey={getDecryptedKey}
                 />
               ))}
@@ -1239,13 +1240,16 @@ interface ProviderKeyRowProps {
   hasKey: boolean
   workspacePath: string | null
   setApiKey: (workspacePath: string, providerId: ProviderId, key: string) => Promise<void>
+  removeApiKey: (workspacePath: string, providerId: ProviderId) => Promise<void>
   getDecryptedKey: (workspacePath: string, providerId: ProviderId) => Promise<string | null>
 }
 
-function ProviderKeyRow({ providerId, name, color, placeholder, docsUrl, hasKey, workspacePath, setApiKey, getDecryptedKey }: ProviderKeyRowProps) {
+function ProviderKeyRow({ providerId, name, color, placeholder, docsUrl, hasKey, workspacePath, setApiKey, removeApiKey, getDecryptedKey }: ProviderKeyRowProps) {
   const [value, setValue] = useState('')
   const [show, setShow] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
 
   async function handleSave() {
     if (!workspacePath || !value.trim()) return
@@ -1255,6 +1259,20 @@ function ProviderKeyRow({ providerId, name, color, placeholder, docsUrl, hasKey,
       setValue('')
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleRemove() {
+    if (!confirmRemove) { setConfirmRemove(true); return }
+    if (!workspacePath) return
+    setRemoving(true)
+    try {
+      await removeApiKey(workspacePath, providerId as ProviderId)
+      setValue('')
+      setShow(false)
+      setConfirmRemove(false)
+    } finally {
+      setRemoving(false)
     }
   }
 
@@ -1288,7 +1306,7 @@ function ProviderKeyRow({ providerId, name, color, placeholder, docsUrl, hasKey,
             type={show ? 'text' : 'password'}
             placeholder={placeholder}
             value={value}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => { setValue(e.target.value); setConfirmRemove(false) }}
             className="pr-8"
           />
           {hasKey && (
@@ -1303,6 +1321,18 @@ function ProviderKeyRow({ providerId, name, color, placeholder, docsUrl, hasKey,
         <Button size="sm" onClick={handleSave} disabled={!value.trim() || saving || !workspacePath}>
           {saving ? 'Saving...' : 'Save'}
         </Button>
+        {hasKey && (
+          <Button
+            size="sm"
+            variant={confirmRemove ? 'destructive' : 'outline'}
+            onClick={handleRemove}
+            disabled={removing || !workspacePath}
+            title={confirmRemove ? 'Click again to confirm removal' : 'Remove API key'}
+            onBlur={() => setConfirmRemove(false)}
+          >
+            {removing ? '…' : confirmRemove ? 'Confirm' : <Trash2 className="w-3.5 h-3.5" />}
+          </Button>
+        )}
       </div>
     </div>
   )

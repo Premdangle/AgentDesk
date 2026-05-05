@@ -13,6 +13,7 @@ interface SettingsState {
   setTheme: (workspacePath: string, theme: Theme) => void
   applyTheme: (theme: Theme) => void
   setApiKey: (workspacePath: string, providerId: ProviderId, key: string) => Promise<void>
+  removeApiKey: (workspacePath: string, providerId: ProviderId) => Promise<void>
   getDecryptedKey: (workspacePath: string, providerId: ProviderId) => Promise<string | null>
   checkAllKeys: (workspacePath: string) => Promise<void>
 }
@@ -47,6 +48,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setApiKey: async (workspacePath, providerId, key) => {
     await bridge.config.setKey(workspacePath, providerId, key)
     set((s) => ({ apiKeyStatus: { ...s.apiKeyStatus, [providerId]: true } }))
+  },
+
+  removeApiKey: async (workspacePath, providerId) => {
+    await bridge.config.removeKey(workspacePath, providerId)
+    set((s) => ({ apiKeyStatus: { ...s.apiKeyStatus, [providerId]: false } }))
   },
 
   getDecryptedKey: async (workspacePath, providerId) => {

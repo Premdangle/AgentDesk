@@ -49,9 +49,11 @@ export function ChatWindow({ onToggleFiles, showFiles }: Props) {
   const pendingDispatch = useProjectCreatorStore((s) => s.pendingDispatch)
   const clearPendingDispatch = useProjectCreatorStore((s) => s.clearPending)
 
-  // Reset stuck streaming state when ChatWindow remounts (e.g. returning from Dashboard)
+  // Clear only *stale* streaming state on mount (abortController already done/null = leftover flag).
+  // Do NOT abort if a real stream is still in-flight — user may have navigated away and back.
   useEffect(() => {
-    if (isStreaming) {
+    const { isStreaming: still, abortController } = useChatStore.getState()
+    if (still && (!abortController || abortController.signal.aborted)) {
       setStreaming(false)
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps

@@ -788,8 +788,13 @@ export function useStreamingChat() {
     addUserMessage(workspacePath, agentName, content, pinned.attachments?.length ? pinned.attachments : undefined)
     const assistantId = addAssistantPlaceholder()
 
-    const apiKey = localAgentMode ? '' : await getDecryptedKey(workspacePath, providerId)
-    if (!apiKey && !localAgentMode) {
+    const { mode: _keyCheckMode } = useModeStore.getState()
+    const _modelId = (activeAgent as AgentConfig)?.modelId ?? ''
+    const isOpaqueBackend = localAgentMode
+      || _keyCheckMode === 'opencode' || _modelId.startsWith('opencode/')
+      || _keyCheckMode === 'openclaude' || _modelId.startsWith('openclaude/')
+    const apiKey = isOpaqueBackend ? '' : await getDecryptedKey(workspacePath, providerId)
+    if (!apiKey && !isOpaqueBackend) {
       updateMessage(assistantId, {
         content: 'No API key configured. Go to Settings → API Keys.',
         isStreaming: false, error: 'missing_key',

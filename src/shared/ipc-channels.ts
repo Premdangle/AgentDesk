@@ -43,6 +43,7 @@ export const IPC = {
   CONFIG_GET: 'config:get',
   CONFIG_SET_KEY: 'config:setKey',
   CONFIG_GET_KEY: 'config:getKey',
+  CONFIG_REMOVE_KEY: 'config:removeKey',
   CONFIG_SET_SETTING: 'config:setSetting',
 
   // Agent Context (per-agent)

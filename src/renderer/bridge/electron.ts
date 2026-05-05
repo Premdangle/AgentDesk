@@ -87,6 +87,8 @@ export const bridge = {
       invoke<void>(IPC.CONFIG_SET_KEY, { workspacePath, providerId, plainKey }),
     getKey: (workspacePath: string, providerId: string) =>
       invoke<string | null>(IPC.CONFIG_GET_KEY, { workspacePath, providerId }),
+    removeKey: (workspacePath: string, providerId: string) =>
+      invoke<void>(IPC.CONFIG_REMOVE_KEY, { workspacePath, providerId }),
     setSetting: (workspacePath: string, key: string, value: unknown) =>
       invoke<void>(IPC.CONFIG_SET_SETTING, { workspacePath, key, value }),
   },
