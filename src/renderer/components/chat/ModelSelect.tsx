@@ -1,9 +1,9 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useEffect } from 'react'
 import { KeyRound, Cpu, Bot, Code2 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel } from '../ui/select'
 import { PROVIDERS } from '../../constants/providers'
 import { useSettingsStore } from '../../stores/settingsStore'
-import { isOllamaRunning, listOllamaModels, type OllamaModel } from '../../providers/ollama'
+import { useLocalAgentStore } from '../../stores/localAgentStore'
 import { useOpenClaudeStore } from '../../stores/openClaudeStore'
 import { useOpenCodeStore } from '../../stores/openCodeStore'
 
@@ -15,32 +15,20 @@ interface Props {
 
 export function ModelSelect({ value, onChange, compact }: Props) {
   const apiKeyStatus = useSettingsStore((s) => s.apiKeyStatus)
-  const [ollamaModels, setOllamaModels] = useState<OllamaModel[]>([])
-  const [ollamaReady, setOllamaReady] = useState(false)
 
-  // OpenClaude local server status (managed separately via its own store)
+  // Ollama models come from the global store polled by AppLayout (10s interval)
+  const { ollamaReady, availableAgents: ollamaAgents } = useLocalAgentStore()
+  const ollamaModels = ollamaAgents.map((a) => ({ name: a.model, size: 0, digest: '' }))
+
+  // OpenClaude local server status
   const { installed: ocInstalled, running: ocRunning, loadStatus: loadOcStatus } = useOpenClaudeStore()
-
   // OpenCode local server status
   const { installed: opencodeInstalled, running: opencodeRunning, loadStatus: loadOpencodeStatus } = useOpenCodeStore()
 
-  // Fetch installed Ollama models on mount and periodically
+  // Refresh OpenClaude/OpenCode status on mount (Ollama is handled by AppLayout)
   useEffect(() => {
-    let mounted = true
-    async function check() {
-      const running = await isOllamaRunning()
-      if (!mounted) return
-      setOllamaReady(running)
-      if (running) {
-        const models = await listOllamaModels()
-        if (mounted) setOllamaModels(models)
-      }
-      loadOcStatus()
-      loadOpencodeStatus()
-    }
-    check()
-    const timer = setInterval(check, 30000) // refresh every 30s
-    return () => { mounted = false; clearInterval(timer) }
+    loadOcStatus()
+    loadOpencodeStatus()
   }, [loadOcStatus, loadOpencodeStatus])
 
   // Non-Ollama providers filtered by API key

@@ -6,6 +6,8 @@ import geminiAdapter from './gemini'
 import mistralAdapter from './mistral'
 import groqAdapter from './groq'
 import ollamaAdapter from './ollama'
+import glmAdapter from './glm'
+import customAdapter from './custom'
 
 const adapters = new Map<ProviderId, ProviderAdapter>([
   ['anthropic', anthropicAdapter],
@@ -14,6 +16,8 @@ const adapters = new Map<ProviderId, ProviderAdapter>([
   ['mistral', mistralAdapter],
   ['groq', groqAdapter],
   ['ollama', ollamaAdapter],
+  ['glm', glmAdapter],
+  ['custom', customAdapter],
 ])
 
 export function getAdapter(id: ProviderId): ProviderAdapter {

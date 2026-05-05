@@ -471,15 +471,19 @@ async function runStreamingChat(
       )
     : budgeted.trimmedHistory
 
-  for await (const chunk of adapter.streamChat({
+  const streamOpts: Parameters<typeof adapter.streamChat>[0] = {
     messages: messagesWithImages,
-    model: agent.modelId,
+    model: providerId === 'custom' ? (useSettingsStore.getState().customModelName || agent.modelId) : agent.modelId,
     apiKey,
     systemPrompt: finalSystemPrompt,
     signal: abortController.signal,
     extendedThinking,
     onUsage: (u) => { capturedUsage = u },
-  })) {
+  }
+  if (providerId === 'custom') {
+    (streamOpts as Record<string, unknown>).baseUrl = useSettingsStore.getState().customBaseUrl
+  }
+  for await (const chunk of adapter.streamChat(streamOpts)) {
     accumulated += chunk
     updateMessage(assistantId, { content: accumulated })
   }

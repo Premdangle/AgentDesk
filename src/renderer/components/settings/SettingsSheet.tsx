@@ -6,6 +6,7 @@ import { Eye, EyeOff, ExternalLink, Shield, ShieldOff, ShieldCheck, Info, KeyRou
 import { PROVIDERS } from '../../constants/providers'
 import { useSettingsStore, type Theme } from '../../stores/settingsStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
+import { useLocalAgentStore } from '../../stores/localAgentStore'
 import { RagSettings } from './RagSettings'
 import { OllamaSettings } from './OllamaSettings'
 import { SkillsPanel } from './SkillsPanel'
@@ -494,11 +495,16 @@ function TrainingDataPanel({ stats, onClear, workspacePath }: {
 
 export function SettingsSheet({ open, onOpenChange }: Props) {
   const { workspace } = useWorkspaceStore()
-  const { apiKeyStatus, setApiKey, removeApiKey, getDecryptedKey, theme, setTheme } = useSettingsStore()
+  const { apiKeyStatus, setApiKey, removeApiKey, getDecryptedKey, theme, setTheme, customBaseUrl, customModelName, setCustomEndpoint, loadCustomEndpoint } = useSettingsStore()
   const [tab, setTab] = useState<Tab>('keys')
   const [trainingEnabled, setTrainingEnabled] = useState(false)
   const [trainingStats, setTrainingStats] = useState<{ totalExamples: number; totalSizeBytes: number } | null>(null)
   const [privacyMode, setPrivacyMode] = useState(true) // ON by default — no 3rd-party training
+
+  // Load custom endpoint config when workspace changes
+  useEffect(() => {
+    if (workspace) loadCustomEndpoint(workspace.path)
+  }, [workspace?.path])
 
   // Load training state + privacy setting
   useEffect(() => {
@@ -606,19 +612,27 @@ export function SettingsSheet({ open, onOpenChange }: Props) {
             </div>
             <div className="space-y-3">
               {PROVIDERS.map((provider) => (
-                <ProviderKeyRow
-                  key={provider.id}
-                  providerId={provider.id}
-                  name={provider.name}
-                  color={provider.color}
-                  placeholder={provider.apiKeyPlaceholder}
-                  docsUrl={provider.docsUrl}
-                  hasKey={!!apiKeyStatus[provider.id]}
-                  workspacePath={workspace?.path ?? null}
-                  setApiKey={setApiKey}
-                  removeApiKey={removeApiKey}
-                  getDecryptedKey={getDecryptedKey}
-                />
+                <div key={provider.id}>
+                  <ProviderKeyRow
+                    providerId={provider.id}
+                    name={provider.name}
+                    color={provider.color}
+                    placeholder={provider.apiKeyPlaceholder}
+                    docsUrl={provider.docsUrl}
+                    hasKey={!!apiKeyStatus[provider.id]}
+                    workspacePath={workspace?.path ?? null}
+                    setApiKey={setApiKey}
+                    removeApiKey={removeApiKey}
+                    getDecryptedKey={getDecryptedKey}
+                  />
+                  {provider.id === 'custom' && (
+                    <CustomEndpointFields
+                      baseUrl={customBaseUrl}
+                      modelName={customModelName}
+                      onSave={(url, model) => workspace && setCustomEndpoint(workspace.path, url, model)}
+                    />
+                  )}
+                </div>
               ))}
             </div>
           </section>
@@ -1334,6 +1348,95 @@ function ProviderKeyRow({ providerId, name, color, placeholder, docsUrl, hasKey,
           </Button>
         )}
       </div>
+    </div>
+  )
+}
+
+const CUSTOM_PRESETS = [
+  { label: 'Ollama',       url: 'http://localhost:11434/v1', model: '',                                         note: 'Local — pick from installed models below' },
+  { label: 'LM Studio',   url: 'http://localhost:1234/v1',  model: '',                                         note: 'Local — load a model in LM Studio first' },
+  { label: 'Jan',         url: 'http://localhost:1337/v1',  model: '',                                         note: 'Local — start Jan server first' },
+  { label: 'Together AI', url: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3.3-70B-Instruct',     note: 'Needs Together AI key' },
+  { label: 'Fireworks',   url: 'https://api.fireworks.ai/inference/v1', model: 'accounts/fireworks/models/llama-v3p1-70b-instruct', note: 'Needs Fireworks key' },
+  { label: 'HuggingFace', url: 'https://api-inference.huggingface.co/v1', model: 'mistralai/Mistral-7B-Instruct-v0.3', note: 'Needs HF token' },
+]
+
+function CustomEndpointFields({ baseUrl, modelName, onSave }: { baseUrl: string; modelName: string; onSave: (url: string, model: string) => void }) {
+  const [url, setUrl] = useState(baseUrl)
+  const [model, setModel] = useState(modelName)
+  const dirty = url !== baseUrl || model !== modelName
+  const { availableAgents } = useLocalAgentStore()
+  const isOllama = url.includes('11434')
+
+  function applyPreset(preset: typeof CUSTOM_PRESETS[0]) {
+    setUrl(preset.url)
+    if (preset.model) setModel(preset.model)
+  }
+
+  return (
+    <div className="mt-2 rounded-lg border border-(--color-border) bg-(--color-muted)/20 p-3 space-y-3">
+      <p className="text-xs text-muted-foreground font-medium">Endpoint configuration</p>
+
+      {/* Quick presets */}
+      <div className="space-y-1">
+        <p className="text-[10px] text-muted-foreground">Quick connect</p>
+        <div className="flex flex-wrap gap-1">
+          {CUSTOM_PRESETS.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              onClick={() => applyPreset(p)}
+              className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${url === p.url ? 'bg-(--color-primary) text-white border-(--color-primary)' : 'border-(--color-border) hover:bg-(--color-accent)'}`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        {CUSTOM_PRESETS.find((p) => p.url === url) && (
+          <p className="text-[10px] text-muted-foreground">{CUSTOM_PRESETS.find((p) => p.url === url)?.note}</p>
+        )}
+      </div>
+
+      {/* Base URL */}
+      <div className="space-y-1">
+        <label className="text-xs text-muted-foreground">Base URL</label>
+        <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://localhost:1234/v1" className="text-xs h-7" />
+      </div>
+
+      {/* Model — show Ollama picker when Ollama URL is set */}
+      <div className="space-y-1">
+        <label className="text-xs text-muted-foreground">Model name</label>
+        {isOllama && availableAgents.length > 0 ? (
+          <div className="flex flex-wrap gap-1">
+            {availableAgents.map((a) => (
+              <button
+                key={a.model}
+                type="button"
+                onClick={() => setModel(a.model)}
+                className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${model === a.model ? 'bg-emerald-500 text-white border-emerald-500' : 'border-(--color-border) hover:bg-(--color-accent)'}`}
+              >
+                {a.name}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <Input
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            placeholder="meta-llama/Llama-3.3-70B-Instruct"
+            className="text-xs h-7"
+          />
+        )}
+        {isOllama && availableAgents.length === 0 && (
+          <p className="text-[10px] text-muted-foreground">No Ollama models found — run <code>ollama pull llama3.2</code> first</p>
+        )}
+      </div>
+
+      {dirty && (
+        <Button size="sm" className="w-full h-7 text-xs" onClick={() => onSave(url.trim(), model.trim())}>
+          Save endpoint
+        </Button>
+      )}
     </div>
   )
 }

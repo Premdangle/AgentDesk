@@ -26,6 +26,7 @@ import { useTour } from '../../hooks/useTour'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useFileStore } from '../../stores/fileStore'
 import { useSettingsStore, type Theme } from '../../stores/settingsStore'
+import { useLocalAgentStore } from '../../stores/localAgentStore'
 import { useRagStore } from '../../stores/ragStore'
 import { bridge } from '../../bridge/electron'
 import { Loader2, X, Database } from 'lucide-react'
@@ -126,6 +127,14 @@ export function AppLayout() {
 
   // Auto-start onboarding tour on first ever launch
   useEffect(() => { runFirstRunIfNeeded() }, [])
+
+  // Poll Ollama every 10 s so newly installed/pulled models auto-appear in the chat model picker
+  useEffect(() => {
+    const { checkOllama } = useLocalAgentStore.getState()
+    checkOllama()
+    const id = setInterval(checkOllama, 10_000)
+    return () => clearInterval(id)
+  }, [])
 
   // Load saved theme whenever the workspace changes
   useEffect(() => {
