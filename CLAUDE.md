@@ -9,13 +9,14 @@ npm install --legacy-peer-deps   # required due to peer dep conflicts
 npm run dev                      # start Electron dev server (hot reload)
 npm run build                    # compile to ./out/
 npm run dist:mac                 # package macOS .dmg/.zip to ./dist/
+npm run dist:linux               # package Linux AppImage + .deb to ./dist/
 ```
 
 No test runner or linter is configured. Manual testing only.
 
 ## What This Is
 
-AgentDesk is a macOS Electron 34 desktop app that turns any folder into an AI-powered workspace. Users create agents tied to a folder; agents can read/write files, run git commands, search codebases, execute terminal commands, scrape URLs, analyze data, and chat with full workspace context via 6 AI providers (Anthropic, OpenAI, Gemini, Mistral, Groq, Ollama). Includes persistent memory, reasoning mode, background task execution, scheduled automation, file watcher triggers, custom tools, a plugin system, team collaboration, and usage tracking. All data lives in `.agentdesk/` inside the user's workspace folder.
+AgentDesk is a macOS + Linux Electron 34 desktop app that turns any folder into an AI-powered workspace. Users create agents tied to a folder; agents can read/write files, run git commands, search codebases, execute terminal commands, scrape URLs, analyze data, and chat with full workspace context via 6 AI providers (Anthropic, OpenAI, Gemini, Mistral, Groq, Ollama). Includes persistent memory, reasoning mode, background task execution, scheduled automation, file watcher triggers, custom tools, a plugin system, team collaboration, and usage tracking. All data lives in `.agentdesk/` inside the user's workspace folder.
 
 ## Architecture: Three Electron Processes
 
@@ -125,7 +126,7 @@ IPC: `MEMORY_GET`, `MEMORY_ADD_ENTRY`, `MEMORY_REMOVE_ENTRY`, `MEMORY_UPDATE_SUM
 
 ## State Management
 
-Twelve Zustand stores in `src/renderer/stores/`: workspace, agent, chat, file, settings, vectordb, permission, mode, task, team, usage. Plus the i18n store in `src/renderer/i18n/index.ts`.
+Zustand stores in `src/renderer/stores/`: workspace, agent, chat, file, settings, vectordb, permission, mode, task, team, usage, localAgent, openCode, openClaude, quivr, promptLibrary, projectCreator, designSystems, obsidianClaw, dataCrawler, graphify, skillSeekers, deepAgents. Plus the i18n store in `src/renderer/i18n/index.ts`.
 
 ## Background Task System
 
@@ -176,6 +177,29 @@ Twelve Zustand stores in `src/renderer/stores/`: workspace, agent, chat, file, s
 ## Structured Output
 
 `src/renderer/services/structuredOutput.ts` wraps provider-specific JSON output mechanisms: OpenAI JSON schema mode, Gemini response schema, Anthropic tool_use-as-structured-output, Mistral JSON mode.
+
+## Cross-Platform Support
+
+`src/main/lib/platform.ts` — central helper for platform branching:
+
+- `isMac() / isLinux() / isWindows()` — process.platform checks
+- `pythonInstallHint()` — returns OS-appropriate Python install instruction (used in all Python venv services)
+- `findBinary(name, extraPaths)` — probes Homebrew/system paths then falls back to `which`
+
+All Python-venv services (`quivr`, `deepagents`, `graphify`, `skillseekers`, `stablediffusion`) use `findPython()` + `venvBin()` helpers following the same pattern: create venv at `~/.agentdesk/servers/<name>/.venv`, pip install into it, spawn CLI from `venvBin('executable')`.
+
+## Opaque Backend Pattern (OpenCode / OpenClaude)
+
+Two backends bypass the normal provider API path entirely:
+
+- **OpenCode** (`opencode/default` model prefix or `mode === 'opencode'`): HTTP SSE to local server via `openCodeClient.sendMessage()`. Port written to `openCodeStore`.
+- **OpenClaude** (`openclaude/default` model prefix or `mode === 'openclaude'`): spawns `openclaude --print` CLI via `bridge.openclaude.ask()`. Full context (system + memory + history) must be bundled into the single prompt string before calling because the CLI is stateless.
+
+Both skip the API key check in `useStreamingChat.ts` (guarded by `isOpaqueBackend` flag before the key lookup). Never import main-process service types in `src/renderer/bridge/electron.ts` — inline the type shapes instead (cross-process import causes TS 2307 errors).
+
+## Background Streaming
+
+`ChatWindow` is always mounted in `AppLayout.tsx` — it uses `className="hidden"` when a full-screen panel is active rather than conditional rendering. This keeps `useStreamingChat`'s async closures alive so streams continue when the user navigates to another panel and back. Only stale streaming state (abortController already done/null) is cleared on mount; an active controller is left untouched.
 
 ## Key Constraints & Gotchas
 
