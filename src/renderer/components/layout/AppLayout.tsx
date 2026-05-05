@@ -167,12 +167,14 @@ export function AppLayout() {
           </div>
         )}
 
-        {/* Chat — always visible, shares space with editor */}
-        {!isFullScreenPanel && (
-          <div className={selectedFile ? 'w-[40%] shrink-0 overflow-hidden min-w-75' : 'flex-1 overflow-hidden min-w-70'}>
-            <ChatWindow onToggleFiles={() => {}} showFiles={false} />
-          </div>
-        )}
+        {/* Chat — kept mounted even when a full-screen panel is open so in-flight streams survive navigation */}
+        <div className={
+          isFullScreenPanel
+            ? 'hidden'
+            : (selectedFile ? 'w-[40%] shrink-0 overflow-hidden min-w-75' : 'flex-1 overflow-hidden min-w-70')
+        }>
+          <ChatWindow onToggleFiles={() => {}} showFiles={false} />
+        </div>
       </div>
       <ChromaInstallToast />
     </div>
